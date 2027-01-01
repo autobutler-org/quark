@@ -936,6 +936,7 @@ ANDROID_DIST_DIR ?= build/android-release
 # Play-signed universal APKs downloaded from Google Play land in a separate directory
 # so release uploads can never accidentally pick up the upload-key APK above.
 ANDROID_PLAY_APK_DIR ?= build/android-play-release
+ANDROID_FDROID_DIR ?= build/android-fdroid-repo
 ANDROID_TRACK ?= internal
 
 # .SILENT: at the top of this file means a build prints almost nothing until it finishes.
@@ -1152,6 +1153,18 @@ download/frontend/android/play-apk: check/build-name ## Download Play-signed uni
 		$(if $(ANDROID_PLAY_POLL_SECONDS),--poll-seconds "$(ANDROID_PLAY_POLL_SECONDS)",) \
 		$(if $(ANDROID_PLAY_EXPECTED_CERT_SHA256),--expected-cert-sha256 "$(ANDROID_PLAY_EXPECTED_CERT_SHA256)",) \
 		$(if $(ANDROID_PUBLISH_DRY_RUN),--dry-run,)
+
+.PHONY: publish/frontend/android/fdroid
+publish/frontend/android/fdroid: check/build-name ## Build and publish the self-hosted F-Droid repository for the Play-signed universal APK
+	echo "==> publish/frontend/android/fdroid"
+	scripts/android-publish-fdroid-repo.bash \
+		--version "$(BUILD_NAME)" \
+		--apk-dir "$(ANDROID_PLAY_APK_DIR)" \
+		--out-dir "$(ANDROID_FDROID_DIR)" \
+		$(if $(ANDROID_PLAY_APK),--apk "$(ANDROID_PLAY_APK)",) \
+		$(if $(ANDROID_FDROID_REPO_URL),--repo-url "$(ANDROID_FDROID_REPO_URL)",) \
+		$(if $(ANDROID_PLAY_EXPECTED_CERT_SHA256),--expected-cert-sha256 "$(ANDROID_PLAY_EXPECTED_CERT_SHA256)",) \
+		$(if $(filter 1 true,$(ANDROID_FDROID_LOCAL_ONLY) $(ANDROID_PUBLISH_DRY_RUN)),--local-only,)
 
 .PHONY: build/frontend/web
 # cspell:ignore gstatic

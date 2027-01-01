@@ -291,8 +291,12 @@ from the main build job (which stays at `contents: read`), runs
 verifies its signing certificate against Play's deployment certificate, generates the
 `.sha256` and `SHA256SUMS` checksums, and uploads all five files (`quark-v<version>-universal.apk`,
 `quark-android-universal.apk`, their `.sha256` files, and `SHA256SUMS`) to the GitHub Release via
-`gh release upload --clobber`. The upload-key APK built by `make build/frontend/android/apk`
-remains a workflow artifact only and is never attached to a GitHub Release.
+`gh release upload --clobber`. When the repository variable `FDROID_REPO_ENABLED` is set to
+`true`, a downstream `publish-fdroid-repo` job downloads that verified APK artifact, builds and
+signs the static self-hosted F-Droid repository (`index-v1.jar` and `index-v2.json`), and uploads
+it to DigitalOcean Spaces (`https://quark.releases.autobutler.org/fdroid/repo/`) and the Azure
+Blob Storage mirror. The upload-key APK built by `make build/frontend/android/apk`
+remains a workflow artifact only and is never attached to a GitHub Release or F-Droid repository.
 
 CI runs the same `make` targets as a local build, so the two cannot drift. The only
 difference is where the keystore comes from: locally `android/key.properties` is a file you
@@ -474,6 +478,83 @@ that `release-android.yml` attaches all five files. CI runs it in `check.yml`.
   leave **Settings → Apps → Quark → Exploit protection → Dynamic code loading via memory**
   set to **Allowed** (required by Flutter's Dart VM and FFI callback trampolines).
 
+### Self-hosted F-Droid repository
+
+```bash
+make publish/frontend/android/fdroid ANDROID_FDROID_LOCAL_ONLY=1   # build & sign locally (ephemeral key if secrets unset)
+make publish/frontend/android/fdroid                               # build, sign, and upload to Spaces (+ Azure mirror)
+```
+
+`scripts/android-publish-fdroid-repo.bash` stages an `fdroidserver` workspace under
+`build/android-fdroid-repo/` (`config.yml`, `metadata/org.autobutler.quark.yml` with `MIT-0`
+license and `assets/quark.png` icon), verifies the input `quark-v<version>-universal.apk`
+carries Google Play's deployment certificate, runs `fdroid update` to build and sign
+`index-v1.jar`, `index-v2.json`, and `entry.jar`, verifies the staged APK bytes were not
+altered, and uploads `repo/` to DigitalOcean Spaces
+(`s3://autobutler-quark-releases/fdroid/repo/`, served at
+`https://quark.releases.autobutler.org/fdroid/repo/`) and — when `AZURE_STORAGE_SAS_TOKEN`
+is set — mirrors to Azure Blob Storage
+(`https://quarkrelease.blob.core.windows.net/releases/fdroid/repo/`). APKs and icons upload
+before `index-v2.json` and the signed `.jar` entrypoints (without `--delete`) so F-Droid
+clients never observe a dangling index.
+
+#### 1. Generate the F-Droid repository signing keystore
+
+This keystore signs **only the F-Droid repository index** (`index-v1.jar` and `entry.jar`),
+never the APK itself (which keeps Google Play App Signing's certificate). Keep it separate
+from `quark-release.jks`:
+
+```bash
+keytool -genkeypair \
+  -storetype PKCS12 \
+  -keystore quark-fdroid-repo.p12 \
+  -alias quark-fdroid-repo \
+  -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=Quark F-Droid Repository, O=Autobutler LLC, C=US"
+```
+
+Read the repository certificate's 64-hex SHA-256 fingerprint (used in `?fingerprint=...`
+client onboarding links):
+
+```bash
+keytool -list -v -keystore quark-fdroid-repo.p12 -alias quark-fdroid-repo \
+  | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*//p' | tr -d ':[:space:]'
+```
+
+#### 2. Configure GitHub secrets and enable `FDROID_REPO_ENABLED`
+
+`publish-fdroid-repo` in `.github/workflows/release-android.yml` is gated on
+`vars.FDROID_REPO_ENABLED == 'true'`, so tagged releases succeed both before and after the
+repository keystore is configured. Set the secrets first, then flip `FDROID_REPO_ENABLED`:
+
+| Name | Kind | Required when enabled | Purpose |
+|---|---|---|---|
+| `FDROID_REPO_KEYSTORE_BASE64` | Secret | yes | base64 of `quark-fdroid-repo.p12` |
+| `FDROID_REPO_KEYSTORE_PASSWORD` | Secret | yes | password protecting the repository keystore |
+| `FDROID_REPO_KEY_ALIAS` | Secret | yes | key alias inside the keystore (`quark-fdroid-repo`) |
+| `FDROID_REPO_KEY_PASSWORD` | Secret | yes | key password (same as store password for PKCS12) |
+| `SPACES_ACCESS_KEY_ID` | Secret | yes | DigitalOcean Spaces access key (`autobutler-quark-releases`) |
+| `SPACES_SECRET_ACCESS_KEY` | Secret | yes | DigitalOcean Spaces secret key |
+| `AZURE_STORAGE_SAS_TOKEN` | Secret | optional | Azure Blob Storage SAS token (`quarkrelease` bridge mirror) |
+| `FDROID_REPO_ENABLED` | Variable | set to `true` | runs `publish-fdroid-repo` on tagged releases |
+
+```bash
+base64 -i quark-fdroid-repo.p12 | gh secret set FDROID_REPO_KEYSTORE_BASE64 --repo autobutler-org/quark
+gh secret set FDROID_REPO_KEYSTORE_PASSWORD --repo autobutler-org/quark
+gh secret set FDROID_REPO_KEY_ALIAS --repo autobutler-org/quark --body quark-fdroid-repo
+gh secret set FDROID_REPO_KEY_PASSWORD --repo autobutler-org/quark
+gh variable set FDROID_REPO_ENABLED --repo autobutler-org/quark --body true
+```
+
+#### 3. Client onboarding URLs
+
+Users of F-Droid, Droid-ify, and Neo Store add the repository via:
+
+- **HTTPS URL:** `https://quark.releases.autobutler.org/fdroid/repo`
+- **One-tap / pinned fingerprint link:**
+  `fdroidrepos://quark.releases.autobutler.org/fdroid/repo?fingerprint=<64-HEX-REPO-SHA256>`
+  (or `https://quark.releases.autobutler.org/fdroid/repo?fingerprint=<64-HEX-REPO-SHA256>`)
+
 ### Leave automatic protection off in Play Console
 
 Leave **Automatic protection** turned **off** in Play Console (under **Protected with
@@ -522,9 +603,11 @@ future F-Droid eligibility.
   from official F-Droid would always require uninstalling the app first. Keeping the FOSS
   CI guard in place ensures we do not accidentally block F-Droid (or IzzyOnDroid) if we
   decide to support a separate F-Droid lineage later.
-- **Self-hosted F-Droid repository (optional future channel):** Publishing a self-hosted
-  F-Droid repo index serving the same Play-signed universal APKs would allow F-Droid
-  client discovery while preserving the single Play/Obtainium signing lineage.
+- **Self-hosted F-Droid repository (shipped, gated on `FDROID_REPO_ENABLED=true`):** Publishes a
+  static self-hosted F-Droid repo index (`https://quark.releases.autobutler.org/fdroid/repo`)
+  serving the same Play-signed universal APKs, giving F-Droid, Droid-ify, and Neo Store
+  clients repository discovery and automatic updates while preserving the single
+  Play/Obtainium signing lineage.
 
 ## Troubleshooting
 

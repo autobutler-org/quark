@@ -1,12 +1,16 @@
 #! /usr/bin/env bash
 
-# Shared Google Play Developer API v3 helpers for Android release scripts.
+# Shared Google Play Developer API v3 and APK certificate helpers for Android
+# release scripts.
 #
 # Provides service-account RS256 JWT authentication (without gcloud or fastlane),
-# applicationId discovery from android/app/build.gradle.kts, and HTTP request
-# helpers that surface Google's error messages.
+# applicationId discovery from android/app/build.gradle.kts, APK signing
+# certificate SHA-256 verification, and HTTP request helpers that surface
+# Google's error messages.
 #
-# Sourced by scripts/android-publish.bash and scripts/android-download-play-apk.bash.
+# Sourced by scripts/android-publish.bash, scripts/android-download-play-apk.bash,
+# and scripts/android-publish-fdroid-repo.bash.
+# cspell:words apksigner jarfile printcert
 
 PLAY_DEFAULT_API="${GOOGLE_PLAY_API_BASE:-https://androidpublisher.googleapis.com/androidpublisher/v3}"
 PLAY_DEFAULT_UPLOAD_API="${GOOGLE_PLAY_UPLOAD_API_BASE:-https://androidpublisher.googleapis.com/upload/androidpublisher/v3}"
@@ -157,4 +161,92 @@ play_api() {
         return 1
     fi
     printf '%s' "${PLAY_HTTP_BODY}"
+}
+
+play_normalize_sha256() {
+    printf '%s' "$1" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]'
+}
+
+play_format_sha256() {
+    printf '%s' "$1" | sed 's/../&:/g; s/:$//'
+}
+
+play_find_apksigner() {
+    if command -v apksigner >/dev/null 2>&1; then
+        command -v apksigner
+        return 0
+    fi
+    local sdk
+    for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+        if [[ -n "${sdk}" && -d "${sdk}/build-tools" ]]; then
+            local found
+            found="$(ls -1 "${sdk}"/build-tools/*/apksigner 2>/dev/null | sort | tail -1 || true)"
+            if [[ -n "${found}" && -x "${found}" ]]; then
+                printf '%s' "${found}"
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+play_verify_apk_cert() {
+    local apk_path="$1" expected_norm="$2" expected_display="$3" work_dir="$4" label="${5:-downloaded APK}"
+    local cert_out="${work_dir}/cert-verify.txt"
+    local tool_used=""
+    local raw_digests=""
+    local apksigner_bin=""
+
+    if apksigner_bin="$(play_find_apksigner 2>/dev/null)"; then
+        tool_used="apksigner"
+        if ! "${apksigner_bin}" verify --print-certs "${apk_path}" >"${cert_out}" 2>&1; then
+            play_die "apksigner verification failed for '${apk_path}'." \
+                "$(sed 's/^/    /' "${cert_out}")"
+        fi
+        raw_digests="$(sed -nE 's/.*SHA-256 digest:[[:space:]]*([0-9a-fA-F:]+).*/\1/p' "${cert_out}")"
+    elif command -v keytool >/dev/null 2>&1; then
+        tool_used="keytool"
+        if ! keytool -printcert -jarfile "${apk_path}" >"${cert_out}" 2>&1; then
+            play_die "keytool failed to read signing certificate from '${apk_path}'." \
+                "$(sed 's/^/    /' "${cert_out}")"
+        fi
+        if grep -qi 'Not a signed jar file' "${cert_out}"; then
+            play_die "'${apk_path}' is not signed (keytool reported 'Not a signed jar file')."
+        fi
+        raw_digests="$(sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9a-fA-F:]+).*/\1/p' "${cert_out}")"
+    else
+        echo "Warning: neither apksigner nor keytool is installed; skipping APK signing certificate verification." >&2
+        return 0
+    fi
+
+    if [[ -z "${raw_digests}" ]]; then
+        play_die "${tool_used} did not report any SHA-256 signing certificate fingerprint for '${apk_path}'." \
+            "$(sed 's/^/    /' "${cert_out}")"
+    fi
+
+    local matched=0
+    local found_formatted=""
+    local digest norm fmt
+    while IFS= read -r digest; do
+        [[ -n "${digest}" ]] || continue
+        norm="$(play_normalize_sha256 "${digest}")"
+        fmt="$(play_format_sha256 "${norm}")"
+        if [[ -n "${found_formatted}" ]]; then
+            found_formatted="${found_formatted}, ${fmt}"
+        else
+            found_formatted="${fmt}"
+        fi
+        if [[ "${norm}" == "${expected_norm}" ]]; then
+            matched=1
+        fi
+    done <<< "${raw_digests}"
+
+    if [[ "${matched}" -ne 1 ]]; then
+        play_die "${label} signing certificate does not match expected Play deployment certificate." \
+            "Expected: ${expected_display}" \
+            "Found:    ${found_formatted}" \
+            "Refusing to write output: an upload-key or mismatched APK cannot upgrade Play installs."
+    fi
+
+    echo "Verified APK signing certificate via ${tool_used}: ${expected_display}" >&2
 }

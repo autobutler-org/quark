@@ -1382,7 +1382,15 @@
     "uncrypted",
     "libpairipcore",
     "licensecheck",
-    "pairip"
+    "pairip",
+    "fdroid",
+    "fdroidrepos",
+    "fdroidserver",
+    "jarsigner",
+    "keydname",
+    "keystorepass",
+    "repopass",
+    "storetype"
   ],
   "flagWords": []
 }
