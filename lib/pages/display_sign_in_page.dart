@@ -8,7 +8,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 
 /// The page a screen's QR code opens on the phone (#3435): it asks whether to
 /// sign in the screen, such as a photo frame, and approves the screen's code
-/// with a view-only sign-in of this account. With [unlock] it unlocks a
+/// with a limited sign-in of this account. With [unlock] it unlocks a
 /// screen already signed in, so it can change album or sign out (#4722).
 ///
 /// Reached from the phone's camera, not from a menu, so leaving goes to Files.

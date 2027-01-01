@@ -8,7 +8,8 @@ import 'package:quark/widgets/settings/confirm_password_field.dart';
 /// A constant so the widget that shows it and the test that guards it cannot
 /// drift apart, and so removing the copy has to happen somewhere visible.
 const String kDeleteAccountFilesWarning =
-    'Your files stay on this Quark. Use Reset this Quark to erase them.';
+    'Your files stay on this Quark. Whoever sets it up next will be able to '
+    'open them. To erase them too, use Reset this Quark instead.';
 
 /// The confirmation body for deleting the signed-in account (#1762).
 ///

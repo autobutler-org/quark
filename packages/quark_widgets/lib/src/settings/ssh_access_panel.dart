@@ -120,7 +120,7 @@ class SshAccessPanel extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.symmetric(vertical: tokens.spacingSm),
                   child: Text(
-                    'No keys yet.',
+                    'No keys yet. Add a public key (e.g. id_ed25519.pub).',
                     style: TextStyle(color: tokens.mutedForeground),
                   ),
                 ),

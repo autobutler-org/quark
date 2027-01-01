@@ -101,6 +101,10 @@ void main() {
 
     expect(filesWarning, findsOneWidget);
     expect(find.text(kDeleteAccountFilesWarning), findsOneWidget);
+    expect(
+      kDeleteAccountFilesWarning,
+      contains('Whoever sets it up next will be able to open them.'),
+    );
     // Naming the remedy, since this dialog deliberately cannot apply it.
     expect(kDeleteAccountFilesWarning, contains('Reset this Quark'));
   });
