@@ -3,9 +3,10 @@ import 'dart:typed_data';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/upload_tree_utils.dart';
 
-/// Regression coverage for #1614 and #1615.
+/// Regression coverage for #1614, #1615 and #6092.
 ///
 /// The invariant both hang on: a file picked or dropped inside a folder lands
 /// at the same relative path on the server, and the directory it travels in is
@@ -127,6 +128,7 @@ void main() {
         '|report.pdf',
         'photos|a.jpg',
       ]);
+      expect(result.hasSkipped, isFalse);
     });
 
     test('still handles loose files at the drop root', () {
@@ -196,13 +198,60 @@ void main() {
       expect(result.skippedTooDeep, 1);
     });
 
-    test('stops at the file cap and says so', () {
+    test('stops at the file cap, counts every skipped file, and says so', () {
       final result = flatten([
         dir('bulk', List.generate(10, (i) => file('f$i.txt'))),
       ], maxFiles: 4);
 
       expect(result.uploads, hasLength(4));
       expect(result.truncated, isTrue);
+      expect(result.skippedOverLimit, 6);
+      expect(uploadSkipNote(result), 'Skipped 6 files over the 4-file limit');
+    });
+
+    test('keeps a tree of more than 2,000 files intact and flags confirm', () {
+      var built = 0;
+      final result = flattenDroppedItems(
+        [
+          dir('archive', [
+            dir('2024', List.generate(1200, (i) => file('p$i.jpg'))),
+            dir('2025', List.generate(1300, (i) => file('p$i.jpg'))),
+          ]),
+        ],
+        buildUpload: (f, name) async {
+          built++;
+          return http.MultipartFile.fromBytes('files', _bytes, filename: name);
+        },
+      );
+
+      expect(result.uploads, hasLength(2500));
+      expect(result.truncated, isFalse);
+      expect(result.skippedOverLimit, 0);
+      expect(result.needsConfirmation(), isTrue);
+      expect(built, 0, reason: 'walking must not read file bytes up front');
+    });
+
+    test('confirmation threshold triggers only past 2,000 files or on cap', () {
+      final atThreshold = flatten([
+        dir(
+          'exact',
+          List.generate(kLargeUploadConfirmThreshold, (i) => file('f$i.txt')),
+        ),
+      ]);
+      expect(atThreshold.uploads, hasLength(2000));
+      expect(atThreshold.needsConfirmation(), isFalse);
+
+      final overThreshold = flatten([
+        dir(
+          'over',
+          List.generate(
+            kLargeUploadConfirmThreshold + 1,
+            (i) => file('f$i.txt'),
+          ),
+        ),
+      ]);
+      expect(overThreshold.uploads, hasLength(2001));
+      expect(overThreshold.needsConfirmation(), isTrue);
     });
 
     test('drops a folder whose name would escape the upload root', () {
@@ -211,12 +260,14 @@ void main() {
       ]);
 
       expect(result.uploads, isEmpty);
+      expect(result.skippedUnreadable, 1);
     });
 
     test('skips an unnamed file rather than uploading a blank name', () {
       final result = flatten([file('   ')]);
 
       expect(result.uploads, isEmpty);
+      expect(result.skippedUnreadable, 1);
     });
 
     test('builds each multipart file only when asked', () async {
@@ -238,6 +289,152 @@ void main() {
       await result.uploads.first.build();
       expect(built, 1);
     });
+  });
+
+  group('collectPickedFolderUploads', () {
+    test('collects a web folder pick of more than 2,000 files lazily', () {
+      var built = 0;
+      final items = List.generate(
+        2450,
+        (i) => (
+          name: 'img_$i.jpg',
+          relativePath: 'backup/year_${i ~/ 500}/img_$i.jpg',
+        ),
+      );
+
+      final result =
+          collectPickedFolderUploads<({String name, String relativePath})>(
+            itemCount: items.length,
+            itemAt: (i) => items[i],
+            nameOf: (item) => item.name,
+            relativePathOf: (item) => item.relativePath,
+            toPendingUpload: (item, relativeDir, name) => PendingUpload(
+              relativeDir: relativeDir,
+              name: name,
+              build: () async {
+                built++;
+                return http.MultipartFile.fromBytes(
+                  'files',
+                  _bytes,
+                  filename: name,
+                );
+              },
+            ),
+          );
+
+      expect(result.uploads, hasLength(2450));
+      expect(result.uploads.first.relativeDir, 'backup/year_0');
+      expect(result.uploads.last.relativeDir, 'backup/year_4');
+      expect(result.truncated, isFalse);
+      expect(result.hasSkipped, isFalse);
+      expect(result.needsConfirmation(), isTrue);
+      expect(built, 0);
+    });
+
+    test('counts depth-capped, ceiling-capped, and unreadable items', () {
+      final items = <({String name, String relativePath})?>[
+        null,
+        (name: '   ', relativePath: 'trip/   '),
+        (name: 'escape.txt', relativePath: 'trip/../../escape.txt'),
+        (name: 'deep1.txt', relativePath: 'a/b/c/d/deep1.txt'),
+        (name: 'deep2.txt', relativePath: 'a/b/c/d/sub/deep2.txt'),
+        (name: 'ok1.txt', relativePath: 'a/b/c/ok1.txt'),
+        (name: 'ok2.txt', relativePath: 'a/b/ok2.txt'),
+        (name: 'over1.txt', relativePath: 'a/over1.txt'),
+        (name: 'over2.txt', relativePath: 'a/over2.txt'),
+      ];
+
+      final result =
+          collectPickedFolderUploads<({String name, String relativePath})>(
+            itemCount: items.length,
+            itemAt: (i) => items[i],
+            nameOf: (item) => item.name,
+            relativePathOf: (item) => item.relativePath,
+            maxDepth: 3,
+            maxFiles: 2,
+            toPendingUpload: (item, relativeDir, name) => PendingUpload(
+              relativeDir: relativeDir,
+              name: name,
+              build: () async => null,
+            ),
+          );
+
+      expect(result.uploads.map((u) => '${u.relativeDir}|${u.name}'), [
+        'a/b/c|ok1.txt',
+        'a/b|ok2.txt',
+      ]);
+      expect(result.skippedUnreadable, 3);
+      expect(result.skippedTooDeep, 1);
+      expect(result.skippedOverLimit, 2);
+      expect(result.truncated, isTrue);
+      expect(
+        uploadSkipNote(result),
+        'Skipped 2 files over the 2-file limit; '
+        'Skipped 1 folders nested deeper than 3 levels; '
+        'Skipped 3 unreadable items',
+      );
+    });
+  });
+
+  group('confirmation and report copy', () {
+    test('formats counts and large upload confirmation copy', () {
+      expect(formatUploadCount(44), '44');
+      expect(formatUploadCount(2000), '2,000');
+      expect(formatUploadCount(51204), '51,204');
+      expect(largeUploadConfirmTitle(51204), 'Upload 51,204 files?');
+
+      final plain = DropFlattenResult(
+        uploads: List.generate(
+          51204,
+          (i) => PendingUpload(
+            relativeDir: '',
+            name: 'f$i.jpg',
+            build: () async => null,
+          ),
+        ),
+      );
+      expect(
+        largeUploadConfirmBody(plain),
+        'This can take several hours. You can cancel at any time.',
+      );
+
+      final capped = DropFlattenResult(
+        uploads: plain.uploads,
+        truncated: true,
+        skippedOverLimit: 1200,
+        maxFiles: 51204,
+      );
+      expect(
+        largeUploadConfirmBody(capped),
+        'Skipped 1,200 files over the 51,204-file limit.\n\n'
+        'This can take several hours. You can cancel at any time.',
+      );
+    });
+
+    test(
+      'uploadBatchReport reports cancel with not-attempted count and note',
+      () {
+        expect(
+          uploadBatchReport(
+            const UploadBatchResult(
+              total: 51204,
+              completed: 44,
+              failed: 0,
+              cancelled: true,
+              note: 'Skipped 2 folders nested deeper than 16 levels',
+            ),
+          ),
+          'Upload canceled — 44 of 51,204 uploaded, 51,160 not attempted — '
+          'Skipped 2 folders nested deeper than 16 levels',
+        );
+        expect(
+          uploadBatchReport(
+            const UploadBatchResult(total: 51204, completed: 51204, failed: 0),
+          ),
+          'Uploaded 51,204 files',
+        );
+      },
+    );
   });
 
   group('groupByRelativeDir', () {

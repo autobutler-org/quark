@@ -173,7 +173,15 @@ class FileBrowserController {
     this.saveBytesToFile = FilesService.saveBytesToFile,
     this.savePhotoAsJpeg = downloadPhotoAsJpeg,
     this.convertsDownload = downloadsAsJpeg,
+    this.pickFolder = pickFolderUploads,
+    this.isFolderPickerAvailable,
   });
+
+  /// Folder upload picker, injectable so a test can supply a synthetic tree.
+  final Future<DropFlattenResult> Function() pickFolder;
+
+  /// Optional override for whether folder upload is offered on this platform.
+  final bool Function()? isFolderPickerAvailable;
 
   /// The saves behind Download, injectable so a test can fake them. Each
   /// answers null when the user canceled the save dialog (#3212).
@@ -333,7 +341,8 @@ class FileBrowserController {
   ///
   /// Web and desktop can; mobile has no meaningful folder picker, so callers
   /// hide the affordance rather than offering one that cannot work.
-  bool get isFolderUploadSupported => isFolderPickerSupported;
+  bool get isFolderUploadSupported =>
+      isFolderPickerAvailable?.call() ?? isFolderPickerSupported;
 
   /// Whether this client must offer Photos as a source separate from Files.
   ///
@@ -349,11 +358,11 @@ class FileBrowserController {
   }
 
   /// Picks a folder and returns its files, each carrying the directory it sat
-  /// in relative to the chosen folder.
+  /// in relative to the chosen folder, along with any skip counts (#6092).
   ///
-  /// Returns an empty list if the user cancelled or the folder holds no files.
-  Future<List<PendingUpload>> pickUploadFolder() {
-    return pickFolderUploads();
+  /// Returns [DropFlattenResult.canceled] if the user dismissed the picker.
+  Future<DropFlattenResult> pickUploadFolder() {
+    return pickFolder();
   }
 
   http.MultipartFile multipartFileFromBytes({

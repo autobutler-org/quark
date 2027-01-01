@@ -29,8 +29,9 @@ bool get isPhotoLibraryPickerNeededPlatform {
   );
 }
 
-/// Asks the browser for a folder and returns every file under it, with its folder path, for upload.
-Future<List<PendingUpload>> pickFolderUploadsPlatform() {
+/// Asks the browser for a folder and returns every file under it, with its
+/// folder path and any skip counts, for upload (#6092).
+Future<DropFlattenResult> pickFolderUploadsPlatform() {
   return _pickUploads(directory: true);
 }
 
@@ -51,11 +52,12 @@ Future<List<PendingUpload>> pickFolderUploadsPlatform() {
 /// point (#1797).
 Future<List<PendingUpload>> pickFileUploadsPlatform({
   List<String>? extensions,
-}) {
-  return _pickUploads(
+}) async {
+  final result = await _pickUploads(
     directory: false,
     accept: extensions?.map((e) => '.$e').join(','),
   );
+  return result.uploads;
 }
 
 /// Photos library selection.
@@ -63,11 +65,15 @@ Future<List<PendingUpload>> pickFileUploadsPlatform({
 /// `accept="image/*,video/*"` is the switch that makes iOS Safari open the
 /// Camera Roll instead of Files. `capture` is deliberately not set — that
 /// attribute skips the library and opens the camera.
-Future<List<PendingUpload>> pickPhotoUploadsPlatform() {
-  return _pickUploads(directory: false, accept: kPhotoUploadAccept);
+Future<List<PendingUpload>> pickPhotoUploadsPlatform() async {
+  final result = await _pickUploads(
+    directory: false,
+    accept: kPhotoUploadAccept,
+  );
+  return result.uploads;
 }
 
-Future<List<PendingUpload>> _pickUploads({
+Future<DropFlattenResult> _pickUploads({
   required bool directory,
   String? accept,
 }) async {
@@ -83,21 +89,21 @@ Future<List<PendingUpload>> _pickUploads({
   }
   web.document.body?.append(input);
 
-  final completer = Completer<List<PendingUpload>>();
-  void finish(List<PendingUpload> uploads) {
+  final completer = Completer<DropFlattenResult>();
+  void finish(DropFlattenResult result) {
     if (!completer.isCompleted) {
-      completer.complete(uploads);
+      completer.complete(result);
     }
   }
 
   input.onchange = ((web.Event _) {
-    finish(_uploadsFromInput(input));
+    finish(_uploadsFromInput(input, checkDepth: directory));
   }).toJS;
   // Fired when the picker is dismissed without choosing anything. Browsers
   // that predate the cancel event simply leave the future pending until the
   // user picks something, which is the same as today's file picker.
   input.oncancel = ((web.Event _) {
-    finish(const []);
+    finish(const DropFlattenResult.canceled());
   }).toJS;
 
   input.click();
@@ -109,71 +115,53 @@ Future<List<PendingUpload>> _pickUploads({
   }
 }
 
-List<PendingUpload> _uploadsFromInput(web.HTMLInputElement input) {
+DropFlattenResult _uploadsFromInput(
+  web.HTMLInputElement input, {
+  required bool checkDepth,
+}) {
   final files = input.files;
   if (files == null || files.length == 0) {
-    return const [];
+    return const DropFlattenResult(uploads: []);
   }
 
-  final uploads = <PendingUpload>[];
-  for (var i = 0; i < files.length; i++) {
-    if (uploads.length >= kMaxUploadFiles) {
-      break;
-    }
-    final file = files.item(i);
-    if (file == null) {
-      continue;
-    }
-
+  return collectPickedFolderUploads<web.File>(
+    itemCount: files.length,
+    itemAt: (index) => files.item(index),
+    nameOf: (file) => file.name,
     // webkitRelativePath is 'chosenFolder/sub/file.txt'. It is empty when the
     // browser gave us a plain file selection instead of a directory one, in
     // which case the file belongs at the upload root.
-    final relativePath = file.webkitRelativePath.isNotEmpty
-        ? file.webkitRelativePath
-        : file.name;
-    final relativeDir = sanitizeRelativeDir(relativeDirOf(relativePath));
-    if (relativeDir == null) {
-      continue;
-    }
-
-    final name = file.name.trim();
-    if (name.isEmpty) {
-      continue;
-    }
-
-    uploads.add(
-      PendingUpload(
-        relativeDir: relativeDir,
-        name: name,
-        sizeBytes: file.size,
-        build: () async {
-          try {
-            // Only ever reached below the chunking threshold — a large file
-            // goes out slice by slice through the chunk source instead, and
-            // never lands here whole (#1629).
-            final buffer = await file.arrayBuffer().toDart;
-            return http.MultipartFile.fromBytes(
-              'files',
-              buffer.toDart.asUint8List(),
-              filename: name,
-            );
-          } catch (e) {
-            debugPrint('[folder_picker_web.dart] Failed to read $name: $e');
-            return null;
-          }
-        },
-        // A File is a Blob, so the chunk source is a handle on bytes the
-        // browser already holds — nothing is read here.
-        openChunkSource: () async => BlobUploadChunkSource(
-          file,
-          lastModified: DateTime.fromMillisecondsSinceEpoch(file.lastModified),
-        ),
-        // Rendered by the browser from the same Blob, when the file goes.
-        renderThumbnail: () => renderBlobThumbnail(file, name),
-        renderPreview: () => renderBlobPreview(file, name),
+    relativePathOf: (file) => file.webkitRelativePath,
+    maxDepth: checkDepth ? kMaxUploadDepth : null,
+    toPendingUpload: (file, relativeDir, name) => PendingUpload(
+      relativeDir: relativeDir,
+      name: name,
+      sizeBytes: file.size,
+      build: () async {
+        try {
+          // Only ever reached below the chunking threshold — a large file
+          // goes out slice by slice through the chunk source instead, and
+          // never lands here whole (#1629).
+          final buffer = await file.arrayBuffer().toDart;
+          return http.MultipartFile.fromBytes(
+            'files',
+            buffer.toDart.asUint8List(),
+            filename: name,
+          );
+        } catch (e) {
+          debugPrint('[folder_picker_web.dart] Failed to read $name: $e');
+          return null;
+        }
+      },
+      // A File is a Blob, so the chunk source is a handle on bytes the
+      // browser already holds — nothing is read here.
+      openChunkSource: () async => BlobUploadChunkSource(
+        file,
+        lastModified: DateTime.fromMillisecondsSinceEpoch(file.lastModified),
       ),
-    );
-  }
-
-  return uploads;
+      // Rendered by the browser from the same Blob, when the file goes.
+      renderThumbnail: () => renderBlobThumbnail(file, name),
+      renderPreview: () => renderBlobPreview(file, name),
+    ),
+  );
 }

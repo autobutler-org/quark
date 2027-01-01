@@ -11,12 +11,16 @@ import 'package:quark/utils/file_browser_path_utils.dart';
 /// input and walking it is recursive, so it gets a ceiling.
 const int kMaxUploadDepth = 16;
 
-/// How many files a single folder upload will take.
+/// Above this file count, a folder upload asks for confirmation before anything
+/// is sent (#6092).
+const int kLargeUploadConfirmThreshold = 2000;
+
+/// Hard ceiling on the files one folder upload will hold in memory (#6092).
 ///
-/// Uploads run one file at a time, so this is not a memory ceiling — it is a
-/// guard against a stray drop of a home directory turning into tens of
-/// thousands of requests with no way to stop it.
-const int kMaxUploadFiles = 2000;
+/// Uploads stream one file at a time, so this bounds only the [PendingUpload]
+/// list in a browser tab or desktop client when someone picks or drops an
+/// entire drive, while sitting well above real photo libraries.
+const int kMaxUploadFiles = 200000;
 
 /// A file waiting to be uploaded, and where it belongs relative to the upload
 /// root.
@@ -71,22 +75,134 @@ class PendingUpload {
   final Future<Uint8List?> Function()? renderPreview;
 }
 
-/// The outcome of walking a dropped folder.
+/// The outcome of collecting files from a picked or dropped folder.
 class DropFlattenResult {
   const DropFlattenResult({
     required this.uploads,
-    required this.truncated,
-    required this.skippedTooDeep,
+    this.truncated = false,
+    this.skippedTooDeep = 0,
+    this.skippedOverLimit = 0,
+    this.skippedUnreadable = 0,
+    this.maxFiles = kMaxUploadFiles,
+    this.maxDepth = kMaxUploadDepth,
+    this.canceled = false,
   });
+
+  /// Empty outcome when the user dismissed the folder picker without choosing.
+  const DropFlattenResult.canceled()
+    : uploads = const [],
+      truncated = false,
+      skippedTooDeep = 0,
+      skippedOverLimit = 0,
+      skippedUnreadable = 0,
+      maxFiles = kMaxUploadFiles,
+      maxDepth = kMaxUploadDepth,
+      canceled = true;
 
   final List<PendingUpload> uploads;
 
-  /// True when [kMaxUploadFiles] was reached and the walk stopped early.
+  /// True when [maxFiles] was reached and remaining files were left out.
   final bool truncated;
 
   /// Number of directories left unread because they sat deeper than
-  /// [kMaxUploadDepth].
+  /// [maxDepth].
   final int skippedTooDeep;
+
+  /// Number of files left out past [maxFiles].
+  final int skippedOverLimit;
+
+  /// Number of files or directories left out because they could not be read
+  /// or carried an unsafe path.
+  final int skippedUnreadable;
+
+  /// The file ceiling applied during this walk.
+  final int maxFiles;
+
+  /// The depth cap applied during this walk.
+  final int maxDepth;
+
+  /// True when the user dismissed the folder picker without choosing a folder.
+  final bool canceled;
+
+  /// Whether anything in the chosen folder or drop was left out.
+  bool get hasSkipped =>
+      truncated ||
+      skippedOverLimit > 0 ||
+      skippedTooDeep > 0 ||
+      skippedUnreadable > 0;
+
+  /// Whether the user should confirm before uploading, because the batch has
+  /// more than [confirmThreshold] files or hit [maxFiles] (#6092).
+  bool needsConfirmation({
+    int confirmThreshold = kLargeUploadConfirmThreshold,
+  }) =>
+      uploads.isNotEmpty &&
+      (uploads.length > confirmThreshold || truncated || skippedOverLimit > 0);
+}
+
+/// Formats [value] with a comma between each group of three digits (`51,204`).
+String formatUploadCount(int value) {
+  final digits = value.abs().toString();
+  final grouped = StringBuffer(value < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) {
+      grouped.write(',');
+    }
+    grouped.write(digits[i]);
+  }
+  return grouped.toString();
+}
+
+/// Human-readable summary of anything left out of [result], or null when every
+/// file in the chosen folder was queued (#6092).
+String? uploadSkipNote(DropFlattenResult result) {
+  final parts = <String>[];
+  if (result.skippedOverLimit > 0) {
+    final noun = result.skippedOverLimit == 1 ? 'file' : 'files';
+    parts.add(
+      'Skipped ${formatUploadCount(result.skippedOverLimit)} $noun over the '
+      '${formatUploadCount(result.maxFiles)}-file limit',
+    );
+  } else if (result.truncated) {
+    parts.add(
+      'Stopped at the first ${formatUploadCount(result.maxFiles)} files',
+    );
+  }
+  if (result.skippedTooDeep > 0) {
+    parts.add(
+      'Skipped ${formatUploadCount(result.skippedTooDeep)} folders nested '
+      'deeper than ${result.maxDepth} levels',
+    );
+  }
+  if (result.skippedUnreadable > 0) {
+    final noun = result.skippedUnreadable == 1
+        ? 'unreadable item'
+        : 'unreadable items';
+    parts.add('Skipped ${formatUploadCount(result.skippedUnreadable)} $noun');
+  }
+  return parts.isEmpty ? null : parts.join('; ');
+}
+
+/// Title for the large-folder upload confirmation dialog (#6092).
+String largeUploadConfirmTitle(int fileCount) =>
+    'Upload ${formatUploadCount(fileCount)} '
+    '${fileCount == 1 ? 'file' : 'files'}?';
+
+/// Body copy for the large-folder upload confirmation dialog (#6092).
+String largeUploadConfirmBody(
+  DropFlattenResult result, {
+  int confirmThreshold = kLargeUploadConfirmThreshold,
+}) {
+  final note = uploadSkipNote(result);
+  final large = result.uploads.length > confirmThreshold;
+  const tail = 'This can take several hours. You can cancel at any time.';
+  if (note == null) {
+    return tail;
+  }
+  if (large) {
+    return '$note.\n\n$tail';
+  }
+  return '$note. You can cancel at any time.';
 }
 
 /// Normalizes a relative directory, or returns null if it tries to escape.
@@ -150,6 +266,77 @@ Map<String, List<PendingUpload>> groupByRelativeDir(
   return grouped;
 }
 
+/// Collects files returned by a flat folder picker (such as `<input webkitdirectory>`)
+/// into a [DropFlattenResult], enforcing [maxDepth] and [maxFiles] while
+/// counting everything left out (#6092).
+DropFlattenResult collectPickedFolderUploads<T>({
+  required int itemCount,
+  required T? Function(int index) itemAt,
+  required String Function(T item) nameOf,
+  required String Function(T item) relativePathOf,
+  required PendingUpload Function(T item, String relativeDir, String name)
+  toPendingUpload,
+  int? maxDepth = kMaxUploadDepth,
+  int maxFiles = kMaxUploadFiles,
+}) {
+  final uploads = <PendingUpload>[];
+  final seen = <String>{};
+  final tooDeepFolders = <String>{};
+  var skippedOverLimit = 0;
+  var skippedUnreadable = 0;
+
+  for (var i = 0; i < itemCount; i++) {
+    final item = itemAt(i);
+    if (item == null) {
+      skippedUnreadable++;
+      continue;
+    }
+
+    final name = nameOf(item).trim();
+    if (name.isEmpty) {
+      skippedUnreadable++;
+      continue;
+    }
+
+    final rawRelative = relativePathOf(item);
+    final relativePath = rawRelative.isNotEmpty ? rawRelative : name;
+    final relativeDir = sanitizeRelativeDir(relativeDirOf(relativePath));
+    if (relativeDir == null) {
+      skippedUnreadable++;
+      continue;
+    }
+
+    if (maxDepth != null && relativeDir.isNotEmpty) {
+      final segments = relativeDir.split('/');
+      if (segments.length > maxDepth) {
+        tooDeepFolders.add(segments.take(maxDepth + 1).join('/'));
+        continue;
+      }
+    }
+
+    if (!seen.add('$relativeDir/$name')) {
+      continue;
+    }
+
+    if (uploads.length >= maxFiles) {
+      skippedOverLimit++;
+      continue;
+    }
+
+    uploads.add(toPendingUpload(item, relativeDir, name));
+  }
+
+  return DropFlattenResult(
+    uploads: uploads,
+    truncated: skippedOverLimit > 0,
+    skippedTooDeep: tooDeepFolders.length,
+    skippedOverLimit: skippedOverLimit,
+    skippedUnreadable: skippedUnreadable,
+    maxFiles: maxFiles,
+    maxDepth: maxDepth ?? kMaxUploadDepth,
+  );
+}
+
 /// Flattens dropped items to their leaf files, keeping each file's directory.
 ///
 /// A dropped folder arrives as [DropItemDirectory], which is a sibling of
@@ -172,16 +359,12 @@ DropFlattenResult flattenDroppedItems(
 }) {
   final uploads = <PendingUpload>[];
   final seen = <String>{};
-  var truncated = false;
   var skippedTooDeep = 0;
+  var skippedOverLimit = 0;
+  var skippedUnreadable = 0;
 
   void walk(List<DropItem> level, String relativeDir, int depth) {
     for (final item in level) {
-      if (uploads.length >= maxFiles) {
-        truncated = true;
-        return;
-      }
-
       if (item is DropItemDirectory) {
         if (depth >= maxDepth) {
           skippedTooDeep++;
@@ -189,6 +372,7 @@ DropFlattenResult flattenDroppedItems(
         }
         final childDir = sanitizeRelativeDir('$relativeDir/${item.name}');
         if (childDir == null) {
+          skippedUnreadable++;
           continue;
         }
         walk(item.children, childDir, depth + 1);
@@ -200,7 +384,15 @@ DropFlattenResult flattenDroppedItems(
       }
 
       final name = item.name.trim();
-      if (name.isEmpty || !seen.add('$relativeDir/$name')) {
+      if (name.isEmpty) {
+        skippedUnreadable++;
+        continue;
+      }
+      if (!seen.add('$relativeDir/$name')) {
+        continue;
+      }
+      if (uploads.length >= maxFiles) {
+        skippedOverLimit++;
         continue;
       }
       uploads.add(
@@ -223,7 +415,11 @@ DropFlattenResult flattenDroppedItems(
 
   return DropFlattenResult(
     uploads: uploads,
-    truncated: truncated,
+    truncated: skippedOverLimit > 0,
     skippedTooDeep: skippedTooDeep,
+    skippedOverLimit: skippedOverLimit,
+    skippedUnreadable: skippedUnreadable,
+    maxFiles: maxFiles,
+    maxDepth: maxDepth,
   );
 }

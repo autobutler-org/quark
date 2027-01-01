@@ -20,10 +20,11 @@ bool get isPhotoLibraryPickerNeeded =>
     platform.isPhotoLibraryPickerNeededPlatform;
 
 /// Prompts for a folder and returns its files, each carrying the directory it
-/// sat in relative to the chosen folder.
+/// sat in relative to the chosen folder, along with counts of anything left
+/// out (#6092).
 ///
-/// Returns an empty list when the user cancels or the folder holds no files.
-Future<List<PendingUpload>> pickFolderUploads() {
+/// Returns [DropFlattenResult.canceled] when the user dismisses the picker.
+Future<DropFlattenResult> pickFolderUploads() {
   return platform.pickFolderUploadsPlatform();
 }
 
