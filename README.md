@@ -31,7 +31,9 @@ Quark's Android app ships with zero Firebase or Google Play Services dependencie
 
 ### Obtainium (recommended)
 
-[Obtainium](https://obtainium.imranr.dev/) tracks GitHub Releases directly and notifies you when a new version is out:
+[Obtainium](https://obtainium.imranr.dev/) tracks GitHub Releases directly and notifies you when a new version is out.
+
+**[Add to Obtainium](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22org.autobutler.quark%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Fautobutler-org%2Fquark%22%2C%22author%22%3A%22AutoButler%22%2C%22name%22%3A%22Quark%22%2C%22additionalSettings%22%3A%22%7B%5C%22apkFilterRegEx%5C%22%3A%5C%22quark-v.*-universal%5C%5C%5C%5C.apk%24%5C%22%7D%22%7D)** — tap on Android with Obtainium installed to pre-fill the repository URL and APK filter automatically, or add it manually:
 
 1. Tap **Add App** in Obtainium.
 2. Set **App Source URL** to `https://github.com/autobutler-org/quark`.
@@ -45,7 +47,9 @@ Each GitHub Release attaches the universal APK generated and signed by Google Pl
 
 ### Direct APK download & verification
 
-Download `quark-v<version>-universal.apk` and `quark-v<version>-universal.apk.sha256` from [GitHub Releases](https://github.com/autobutler-org/quark/releases), then verify the checksum:
+For a permanent direct link to the latest release (for direct downloads or QR codes), download [`quark-android-universal.apk`](https://github.com/autobutler-org/quark/releases/latest/download/quark-android-universal.apk) (`https://github.com/autobutler-org/quark/releases/latest/download/quark-android-universal.apk`) and [`quark-android-universal.apk.sha256`](https://github.com/autobutler-org/quark/releases/latest/download/quark-android-universal.apk.sha256).
+
+To download a specific version, grab `quark-v<version>-universal.apk` and `quark-v<version>-universal.apk.sha256` from [GitHub Releases](https://github.com/autobutler-org/quark/releases), then verify the checksum:
 
 ```bash
 sha256sum -c quark-v<version>-universal.apk.sha256
@@ -53,13 +57,17 @@ sha256sum -c quark-v<version>-universal.apk.sha256
 shasum -a 256 -c quark-v<version>-universal.apk.sha256
 ```
 
-The release's `SHA256SUMS` file holds the same line, for tools that look for that name. It covers the Android APK only.
+The release's `SHA256SUMS` file lists both `quark-v<version>-universal.apk` and `quark-android-universal.apk`, for tools that look for that name. It covers the Android APK assets only.
 
 You can also verify the APK's signing certificate (`apksigner verify --print-certs quark-v<version>-universal.apk` or `keytool -printcert -jarfile quark-v<version>-universal.apk`) against Quark's Google Play deployment certificate SHA-256 fingerprint:
 
 ```text
 5B:5C:4F:37:61:62:3C:DF:D8:2E:74:A2:2B:80:7C:1E:D1:FB:CB:A6:A7:7C:AD:05:5B:AF:9D:DD:51:AB:37:4E
 ```
+
+### GrapheneOS
+
+Quark works on GrapheneOS without Sandboxed Google Play. If you set GrapheneOS Exploit Protection's **Dynamic code loading via memory** to **Restricted** globally, leave **Settings → Apps → Quark → Exploit protection → Dynamic code loading via memory** set to **Allowed** (required by Flutter's Dart VM and FFI callback trampolines).
 
 ## Nix
 

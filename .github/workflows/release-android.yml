@@ -236,9 +236,9 @@ jobs:
 
   # Pulls Play's generated universal APK (signed with Google's app signing key, not
   # the upload key above), verifies its deployment certificate fingerprint, and
-  # attaches the APK, its .sha256 and SHA256SUMS to the GitHub Release for Obtainium and direct
-  # installs (#1602). Runs on ubuntu-latest because it needs none of the project
-  # toolchains, and isolates `contents: write` away from the build job.
+  # attaches the versioned and latest-alias APKs, their .sha256 files and SHA256SUMS to the
+  # GitHub Release for Obtainium and direct installs (#1602). Runs on ubuntu-latest because it
+  # needs none of the project toolchains, and isolates `contents: write` away from the build job.
   attach-android-apk:
     needs: release-android
     if: ${{ inputs.upload && inputs.release_tag != '' }}
@@ -269,6 +269,8 @@ jobs:
           path: |
             build/android-play-release/quark-v*-universal.apk
             build/android-play-release/quark-v*-universal.apk.sha256
+            build/android-play-release/quark-android-universal.apk
+            build/android-play-release/quark-android-universal.apk.sha256
             build/android-play-release/SHA256SUMS
           if-no-files-found: error
           retention-days: 14
@@ -281,5 +283,7 @@ jobs:
           gh release upload "${RELEASE_TAG}" \
             build/android-play-release/quark-v*-universal.apk \
             build/android-play-release/quark-v*-universal.apk.sha256 \
+            build/android-play-release/quark-android-universal.apk \
+            build/android-play-release/quark-android-universal.apk.sha256 \
             build/android-play-release/SHA256SUMS \
             --clobber

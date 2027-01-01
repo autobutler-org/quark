@@ -447,7 +447,7 @@ publish 1 "unknown track 'gamma'" "" "an unknown track in the list is refused" \
 publish 1 "not a versionCode" "" "a version is refused where a versionCode belongs" \
     --version-code 0.36.0 --track alpha
 
-# Test 1: Poll until ready (404 -> empty list -> ready), download, verify cert, write the checksums.
+# Test 1: Poll until ready (404 -> empty list -> ready), download, verify cert, write both APKs and checksums.
 OUT1="${WORK_DIR}/out1"
 if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
    GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
@@ -459,20 +459,29 @@ if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
        --expected-cert-sha256 "${GOOD_FP}" \
        --poll-seconds 10 \
        --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t1.err"; then
-    if [[ -f "${OUT1}/quark-v0.36.0-universal.apk" && -f "${OUT1}/quark-v0.36.0-universal.apk.sha256" ]]; then
-        if cmp -s "${WORK_DIR}/good.apk" "${OUT1}/quark-v0.36.0-universal.apk"; then
-            if (cd "${OUT1}" && { sha256sum -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1 || shasum -a 256 -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1; }); then
-                pass "download polls until ready, verifies cert, and writes APK + valid .sha256"
-                if cmp -s "${OUT1}/quark-v0.36.0-universal.apk.sha256" "${OUT1}/SHA256SUMS"; then
-                    pass "SHA256SUMS lists the APK checksum"
+    if [[ -f "${OUT1}/quark-v0.36.0-universal.apk" \
+       && -f "${OUT1}/quark-v0.36.0-universal.apk.sha256" \
+       && -f "${OUT1}/quark-android-universal.apk" \
+       && -f "${OUT1}/quark-android-universal.apk.sha256" \
+       && -f "${OUT1}/SHA256SUMS" ]]; then
+        if cmp -s "${WORK_DIR}/good.apk" "${OUT1}/quark-v0.36.0-universal.apk" \
+           && cmp -s "${WORK_DIR}/good.apk" "${OUT1}/quark-android-universal.apk"; then
+            if (cd "${OUT1}" \
+                && { sha256sum -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1 || shasum -a 256 -c quark-v0.36.0-universal.apk.sha256 >/dev/null 2>&1; } \
+                && { sha256sum -c quark-android-universal.apk.sha256 >/dev/null 2>&1 || shasum -a 256 -c quark-android-universal.apk.sha256 >/dev/null 2>&1; } \
+                && { sha256sum -c SHA256SUMS >/dev/null 2>&1 || shasum -a 256 -c SHA256SUMS >/dev/null 2>&1; }); then
+                pass "download polls until ready, verifies cert, and writes versioned + latest-alias APKs and valid .sha256 files"
+                cat "${OUT1}/quark-v0.36.0-universal.apk.sha256" "${OUT1}/quark-android-universal.apk.sha256" > "${WORK_DIR}/expected.SHA256SUMS"
+                if cmp -s "${WORK_DIR}/expected.SHA256SUMS" "${OUT1}/SHA256SUMS"; then
+                    pass "SHA256SUMS lists both versioned and latest-alias APK checksums"
                 else
-                    fail "SHA256SUMS" "missing or different from the .sha256 file"
+                    fail "SHA256SUMS" "expected two-entry SHA256SUMS matching both .sha256 files, got: $(cat "${OUT1}/SHA256SUMS")"
                 fi
             else
                 fail "download checksum" "checksum verification failed"
             fi
         else
-            fail "download bytes" "downloaded APK does not match source fixture"
+            fail "download bytes" "downloaded APKs do not match source fixture"
         fi
     else
         fail "download outputs" "missing expected output files in ${OUT1}"
@@ -481,7 +490,7 @@ else
     fail "download happy path" "$(cat "${WORK_DIR}/t1.err")"
 fi
 
-# Test 2: Dry run succeeds without writing files.
+# Test 2: Dry run succeeds without writing files and lists both APK outputs.
 OUT2="${WORK_DIR}/out2"
 if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
    GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
@@ -494,10 +503,12 @@ if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
        --poll-seconds 5 \
        --poll-interval 0.1 \
        --dry-run >/dev/null 2>"${WORK_DIR}/t2.err"; then
-    if [[ ! -d "${OUT2}" ]]; then
+    if [[ ! -d "${OUT2}" ]] \
+       && grep -q "quark-v0.36.0-universal.apk" "${WORK_DIR}/t2.err" \
+       && grep -q "quark-android-universal.apk" "${WORK_DIR}/t2.err"; then
         pass "dry-run checks Play API without writing output files"
     else
-        fail "dry-run" "unexpectedly created output directory ${OUT2}"
+        fail "dry-run" "unexpected output directory or stderr: $(cat "${WORK_DIR}/t2.err")"
     fi
 else
     fail "dry-run" "$(cat "${WORK_DIR}/t2.err")"
@@ -671,9 +682,14 @@ else
 fi
 
 # The workflow keeps and attaches every file the script writes, and the documented
-# Obtainium filter picks the APK alone.
+# Obtainium filter picks the versioned APK alone (excluding quark-android-universal.apk).
 WORKFLOW="${REPO_ROOT}/.github/workflows/release-android.yml"
-for asset in 'quark-v*-universal.apk' 'quark-v*-universal.apk.sha256' 'SHA256SUMS'; do
+for asset in \
+    'quark-v*-universal.apk' \
+    'quark-v*-universal.apk.sha256' \
+    'quark-android-universal.apk' \
+    'quark-android-universal.apk.sha256' \
+    'SHA256SUMS'; do
     # Once in the artifact upload, once in `gh release upload`.
     count="$(tr -d '\\' < "${WORKFLOW}" | sed 's/[[:space:]]//g' | grep -cxF "build/android-play-release/${asset}" || true)"
     if [[ "${count}" -eq 2 ]]; then
@@ -684,12 +700,48 @@ for asset in 'quark-v*-universal.apk' 'quark-v*-universal.apk.sha256' 'SHA256SUM
 done
 
 OBTAINIUM_REGEX="$(sed -nE 's/^[[:space:]]*(quark-v.*apk\$)$/\1/p' "${REPO_ROOT}/README.md")"
-matched="$(find "${OUT1}" -type f -exec basename {} \; | grep -E "${OBTAINIUM_REGEX:-no regex in README}" || true)"
+if [[ -n "${OBTAINIUM_REGEX}" ]] && grep -Eq "${OBTAINIUM_REGEX}" <<< "quark-android-universal.apk"; then
+    fail "Obtainium alias isolation" "'${OBTAINIUM_REGEX}' unexpectedly matched quark-android-universal.apk"
+elif [[ -n "${OBTAINIUM_REGEX}" ]]; then
+    pass "quark-android-universal.apk does not match Obtainium's versioned filter"
+else
+    fail "Obtainium alias isolation" "no Obtainium regex found in README.md"
+fi
+
+matched="$(find "${OUT1}" -type f -exec basename {} \; 2>/dev/null | grep -E "${OBTAINIUM_REGEX:-no regex in README}" || true)"
 if [[ "${matched}" == "quark-v0.36.0-universal.apk" ]]; then
-    pass "README's Obtainium filter matches only the APK"
+    pass "README's Obtainium filter matches only the versioned APK"
 else
     fail "Obtainium filter" "'${OBTAINIUM_REGEX}' matched '${matched}'"
 fi
+
+for doc in "${REPO_ROOT}/README.md" "${REPO_ROOT}/docs/android-release.md"; do
+    doc_rel="${doc#"${REPO_ROOT}/"}"
+    if python3 - "${doc}" "${OBTAINIUM_REGEX}" <<'PY'
+import json
+import re
+import sys
+import urllib.parse
+
+doc_path, expected_regex = sys.argv[1], sys.argv[2]
+text = open(doc_path, encoding="utf-8").read()
+assert "https://github.com/autobutler-org/quark/releases/latest/download/quark-android-universal.apk" in text, "missing latest-APK URL"
+m = re.search(r"https://apps\.obtainium\.imranr\.dev/redirect\?r=([^\s)\"'>]+)", text)
+assert m, "missing one-tap Obtainium link"
+r_param = urllib.parse.parse_qs(urllib.parse.urlparse(m.group(0)).query)["r"][0]
+assert r_param.startswith("obtainium://app/"), f"unexpected r param: {r_param}"
+outer = json.loads(urllib.parse.unquote(r_param.removeprefix("obtainium://app/")))
+assert outer.get("id") == "org.autobutler.quark", f"unexpected id: {outer.get('id')}"
+assert outer.get("url") == "https://github.com/autobutler-org/quark", f"unexpected url: {outer.get('url')}"
+inner = json.loads(outer["additionalSettings"])
+assert inner.get("apkFilterRegEx") == expected_regex, f"unexpected apkFilterRegEx: {inner.get('apkFilterRegEx')}"
+PY
+    then
+        pass "${doc_rel} carries valid one-tap Obtainium link and permanent latest-APK URL"
+    else
+        fail "${doc_rel} Obtainium/latest-APK links" "missing or malformed one-tap Obtainium or latest-APK URL"
+    fi
+done
 
 # Test 8: check-android-foss.bash passes on the real repository.
 if "${FOSS_SCRIPT}" "${REPO_ROOT}" >/dev/null 2>"${WORK_DIR}/t8.err"; then
