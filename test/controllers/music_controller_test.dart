@@ -11,7 +11,29 @@ import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/music_service.dart';
+import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/music_config.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
+import 'package:quark_widgets/quark_widgets.dart' show UploadTarget;
+import 'package:shared_preferences/shared_preferences.dart';
+
+PendingUpload _file(String name) =>
+    PendingUpload(relativeDir: '', name: name, build: () async => null);
+
+StorageDevice _drive(String name, {String serial = ''}) => StorageDevice(
+  name: name,
+  devicePath: '',
+  mountPoint: serial.isEmpty ? '/' : '/media/$serial',
+  fileSystem: '',
+  totalBytes: 0,
+  usedBytes: 0,
+  availableBytes: 0,
+  isInternal: serial.isEmpty,
+  isEnabled: true,
+  serial: serial,
+);
 
 /// The Music page's state (#3283): loading the library, filtering songs by
 /// genre, fetching again on `music_library_changed`, and a search that
@@ -28,6 +50,7 @@ void main() {
   late StreamController<FileEvent> events;
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     library = const [
       MusicTrack(relPath: 'a.mp3', title: 'So What', genre: 'Jazz'),
       MusicTrack(relPath: 'b.mp3', title: 'Paranoid', genre: 'Metal'),
@@ -305,5 +328,245 @@ void main() {
 
     expect(await controller.deletePlaylist('Mix'), isNull);
     expect(controller.playlists, isEmpty);
+  });
+
+  /// Upload music from the empty music library (#6085), with fake folders,
+  /// queue and drives.
+  group('uploadMusic', () {
+    late List<(String, String, String?)> folders;
+    late List<({List<String> names, String path, String? serial})> sent;
+    late StreamController<UploadBatchResult> results;
+    late List<StorageDevice> drives;
+    late Object? folderFailure;
+    late int refreshCount;
+
+    setUp(() {
+      folders = [];
+      sent = [];
+      drives = [_drive('Quark')];
+      folderFailure = null;
+      refreshCount = 0;
+      results = StreamController<UploadBatchResult>.broadcast();
+      addTearDown(results.close);
+    });
+
+    MusicController uploadController({bool isAdmin = true, String? username}) {
+      final c = MusicController(
+        listTracks: ({albumKey, artist, genre}) async {
+          refreshCount++;
+          return const [];
+        },
+        listAlbums: ({artist}) async => const [],
+        listArtists: () async => const [],
+        listGenres: () async => const [],
+        listHistory: ({sort = MusicHistorySort.recent, limit}) async =>
+            const [],
+        listPlaylists: () async => const [],
+        status: () async => const MusicStatus(trackCount: 0),
+        events: events.stream,
+        listUploadDrives: () async => drives,
+        isAdmin: () => isAdmin,
+        currentUsername: () => username,
+        createFolder: (path, name, {serial}) async {
+          final f = folderFailure;
+          if (f != null) throw f;
+          folders.add((path, name, serial));
+        },
+        enqueueUploads:
+            ({required uploads, required uploadPath, serial, note}) =>
+                sent.add((
+                  names: [for (final u in uploads) u.name],
+                  path: uploadPath,
+                  serial: serial,
+                )),
+        uploadResults: results.stream,
+      );
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    Future<UploadTarget?> noChoice(
+      List<UploadTarget> targets,
+      UploadTarget initial,
+      String? notice,
+    ) async => fail('one drive needs no choice');
+
+    test(
+      'makes the Music folder and sends every supported audio format',
+      () async {
+        final c = uploadController();
+        final outcome = await c.uploadMusic([
+          _file('01.mp3'),
+          _file('02.FLAC'),
+          _file('03.m4a'),
+          _file('04.aac'),
+          _file('05.ogg'),
+          _file('06.opus'),
+          _file('07.wav'),
+          _file('08.WMA'),
+        ], chooseDrive: noChoice);
+
+        expect(outcome, (uploaded: 8, refused: 0));
+        expect(folders, [('', MusicConfig.folderName, null)]);
+        expect(sent, hasLength(1));
+        expect(sent.single.names, [
+          '01.mp3',
+          '02.FLAC',
+          '03.m4a',
+          '04.aac',
+          '05.ogg',
+          '06.opus',
+          '07.wav',
+          '08.WMA',
+        ]);
+        expect(sent.single.path, '/Music');
+        expect(sent.single.serial, isNull);
+      },
+    );
+
+    test(
+      'a non-admin uploads into users/<name>/Music on built-in storage',
+      () async {
+        drives = [_drive('Quark'), _drive('Stick', serial: 'S1')];
+        final c = uploadController(isAdmin: false, username: 'ada');
+        final outcome = await c.uploadMusic([
+          _file('song.mp3'),
+        ], chooseDrive: noChoice);
+
+        expect(outcome, (uploaded: 1, refused: 0));
+        expect(folders, [('/users/ada', 'Music', null)]);
+        expect(sent.single.path, '/users/ada/Music');
+        expect(sent.single.serial, isNull);
+      },
+    );
+
+    test('skips non-audio files and .m4b audiobooks', () async {
+      final c = uploadController();
+      final outcome = await c.uploadMusic([
+        _file('song.mp3'),
+        _file('book.m4b'),
+        _file('cover.jpg'),
+        _file('notes'),
+      ], chooseDrive: noChoice);
+
+      expect(outcome, (uploaded: 1, refused: 3));
+      expect(sent.single.names, ['song.mp3']);
+      expect(
+        Errors.notMusic(3),
+        "3 files aren't supported audio files, so they weren't uploaded. "
+        'Music files are MP3, FLAC, M4A, AAC, OGG, OPUS, WAV, or WMA.',
+      );
+      expect(MusicConfig.isMusic('book.m4b'), isFalse);
+      expect(MusicConfig.isMusic('BOOK.M4B'), isFalse);
+    });
+
+    test('only unsupported files sends nothing and makes no folder', () async {
+      final c = uploadController();
+      final outcome = await c.uploadMusic([
+        _file('book.m4b'),
+        _file('cover.png'),
+      ], chooseDrive: noChoice);
+
+      expect(outcome, (uploaded: 0, refused: 2));
+      expect(folders, isEmpty);
+      expect(sent, isEmpty);
+    });
+
+    test(
+      'asks which drive for an admin with two drives, starting on built-in',
+      () async {
+        drives = [_drive('Music stick', serial: 'USB-MUSIC'), _drive('Quark')];
+        final c = uploadController();
+        UploadTarget? offered;
+        final outcome = await c.uploadMusic(
+          [_file('song.flac')],
+          chooseDrive: (targets, initial, _) async {
+            offered = initial;
+            return targets.firstWhere((t) => t.serial == 'USB-MUSIC');
+          },
+        );
+
+        expect(offered!.serial, '');
+        expect(outcome, (uploaded: 1, refused: 0));
+        expect(folders, [('', 'Music', 'USB-MUSIC')]);
+        expect(sent.single.serial, 'USB-MUSIC');
+      },
+    );
+
+    test('closing the drive picker sends nothing', () async {
+      drives = [_drive('Quark'), _drive('Stick', serial: 'S1')];
+      final c = uploadController();
+      final outcome = await c.uploadMusic([
+        _file('song.mp3'),
+      ], chooseDrive: (_, _, _) async => null);
+
+      expect(outcome, isNull);
+      expect(folders, isEmpty);
+      expect(sent, isEmpty);
+    });
+
+    test('folder creation failure stops the upload', () async {
+      folderFailure = const ApiException(500, 'Failed to create folder');
+      final c = uploadController();
+
+      await expectLater(
+        c.uploadMusic([_file('song.mp3')], chooseDrive: noChoice),
+        throwsA(isA<ApiException>()),
+      );
+      expect(sent, isEmpty);
+    });
+
+    test('reports completion and refreshes when uploads succeed', () async {
+      final c = uploadController();
+      final reports = <String>[];
+      c.uploadReports.listen(reports.add);
+
+      // An unrelated upload batch does not report or refresh here.
+      results.add(const UploadBatchResult(total: 1, completed: 1, failed: 0));
+      await pumpEventQueue();
+      expect(reports, isEmpty);
+      expect(refreshCount, 0);
+
+      await c.uploadMusic([
+        _file('a.mp3'),
+        _file('b.flac'),
+      ], chooseDrive: noChoice);
+      results.add(const UploadBatchResult(total: 2, completed: 2, failed: 0));
+      await pumpEventQueue();
+      expect(reports, ['Uploaded 2 songs.']);
+      expect(refreshCount, 1);
+    });
+
+    test('a failed upload reports through Errors.musicNotUploaded', () async {
+      final c = uploadController();
+      final reports = <String>[];
+      c.uploadReports.listen(reports.add);
+
+      await c.uploadMusic([
+        _file('a.mp3'),
+        _file('b.flac'),
+      ], chooseDrive: noChoice);
+      results.add(
+        UploadBatchResult(
+          total: 2,
+          completed: 2,
+          failed: 1,
+          firstError: Errors.fileNameTaken,
+        ),
+      );
+      await pumpEventQueue();
+      expect(reports, [
+        Errors.musicNotUploaded(
+          failed: 1,
+          total: 2,
+          reason: Errors.fileNameTaken,
+        ),
+      ]);
+      expect(
+        reports.single,
+        "Couldn't upload 1 of 2 songs. There's already a file with that name "
+        'here.',
+      );
+    });
   });
 }

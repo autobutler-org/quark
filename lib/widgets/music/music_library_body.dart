@@ -29,7 +29,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// [FileTypeSearchBar]; the package widgets' `music_track_<path>`,
 /// `music_album_<albumKey>`, `music_artist_<name>`, `music_genre_<name>`, and
 /// `music_playlist_<name>`; [MusicGenreFilter]'s `music_genre_filter`;
-/// `music_new_playlist`; and `music_scan` on the empty state's scan button.
+/// `music_new_playlist`; `music_empty_upload` on the empty state's upload
+/// button; and `music_scan` on the empty state's scan button.
 class MusicLibraryBody extends StatelessWidget {
   /// Shows [controller]'s library on [tab].
   const MusicLibraryBody({
@@ -59,6 +60,7 @@ class MusicLibraryBody extends StatelessWidget {
     this.onAddAlbumToPlaylist,
     this.onComposerTap,
     this.onWorkTap,
+    this.onUpload,
     this.onScan,
     super.key,
   });
@@ -143,6 +145,10 @@ class MusicLibraryBody extends StatelessWidget {
   /// Called with the canonical work key tapped on the Works tab (#2995).
   final ValueChanged<String>? onWorkTap;
 
+  /// Starts uploading music from the empty state (#6085). Null hides the
+  /// button.
+  final VoidCallback? onUpload;
+
   /// Queues a scan from the empty state. Null, for anyone but an admin,
   /// hides the button.
   final VoidCallback? onScan;
@@ -215,6 +221,7 @@ class MusicLibraryBody extends StatelessWidget {
                               hasScrollBody: false,
                               child: MusicLibraryEmptyState(
                                 isScanning: status.isScanning,
+                                onUpload: onUpload,
                                 onScan: onScan,
                               ),
                             ),

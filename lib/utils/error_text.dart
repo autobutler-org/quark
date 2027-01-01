@@ -21,6 +21,7 @@ import 'package:quark/services/photo_index_service.dart';
 import 'package:quark/services/storage_service.dart' show StorageDevice;
 import 'package:quark/utils/books_config.dart';
 import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/music_config.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:tailnet_flutter/tailnet_flutter.dart';
 
@@ -909,21 +910,37 @@ abstract final class Errors {
       ? "1 file isn't a photo, so it wasn't uploaded."
       : "$count files aren't photos, so they weren't uploaded.";
 
-  /// Files chosen or dropped on the Books page in a format the Quark does not
-  /// list as a book. The page leaves them out (#4900), and says which
-  /// formats it takes, from [BooksConfig.extensions].
-  static String notBooks(int count) {
-    final names = [for (final e in BooksConfig.extensions) e.toUpperCase()];
-    final formats = switch (names.length) {
+  static String _formatExtensionList(List<String> extensions) {
+    final names = [for (final e in extensions) e.toUpperCase()];
+    return switch (names.length) {
       0 => '',
       1 => names.first,
       2 => '${names[0]} or ${names[1]}',
       _ => '${names.sublist(0, names.length - 1).join(', ')}, or ${names.last}',
     };
+  }
+
+  /// Files chosen or dropped on the Books page in a format the Quark does not
+  /// list as a book. The page leaves them out (#4900), and says which
+  /// formats it takes, from [BooksConfig.extensions].
+  static String notBooks(int count) {
+    final formats = _formatExtensionList(BooksConfig.extensions);
     return count == 1
         ? "1 file isn't a book, so it wasn't added. Books are $formats files."
         : "$count files aren't books, so they weren't added. Books are "
               '$formats files.';
+  }
+
+  /// Files chosen or dropped on the Music page in a format the music library
+  /// does not index. The page leaves them out (#6085), and says which formats
+  /// it takes, from [MusicConfig.extensions].
+  static String notMusic(int count) {
+    final formats = _formatExtensionList(MusicConfig.extensions);
+    return count == 1
+        ? "1 file isn't a supported audio file, so it wasn't uploaded. Music "
+              'files are $formats.'
+        : "$count files aren't supported audio files, so they weren't "
+              'uploaded. Music files are $formats.';
   }
 
   /// Files chosen or dropped in the cloud import wizard that are not `.zip`
@@ -952,6 +969,20 @@ abstract final class Errors {
     final head = failed >= total
         ? "Couldn't add ${total == 1 ? 'the book' : 'the books'}."
         : "Couldn't add $failed of $total books.";
+    return reason == null || reason.isEmpty ? head : '$head $reason';
+  }
+
+  /// [failed] of the [total] songs uploaded from the Music page did not reach
+  /// the Quark (#6085). [reason] is the upload's own sentence for the first
+  /// one, already written for a user, when it has one.
+  static String musicNotUploaded({
+    required int failed,
+    required int total,
+    String? reason,
+  }) {
+    final head = failed >= total
+        ? "Couldn't upload ${total == 1 ? 'the song' : 'the songs'}."
+        : "Couldn't upload $failed of $total songs.";
     return reason == null || reason.isEmpty ? head : '$head $reason';
   }
 

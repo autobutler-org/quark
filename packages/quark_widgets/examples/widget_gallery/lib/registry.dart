@@ -8654,6 +8654,12 @@ final List<GalleryEntry> registry = [
         children: [
           Expanded(
             child: MusicLibraryEmptyState(
+              onUpload: () => log('MusicLibraryEmptyState.onUpload'),
+            ),
+          ),
+          Expanded(
+            child: MusicLibraryEmptyState(
+              onUpload: () => log('MusicLibraryEmptyState.onUpload(admin)'),
               onScan: () => log('MusicLibraryEmptyState.onScan'),
             ),
           ),

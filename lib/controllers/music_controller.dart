@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:quark/models/classical_music.dart';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_artist.dart';
@@ -11,9 +13,22 @@ import 'package:quark/models/music_status.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playlist_io.dart';
 import 'package:quark/models/smart_playlist.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/dropped_file_reader.dart';
 import 'package:quark/services/events_service.dart';
+import 'package:quark/services/files_service.dart';
 import 'package:quark/services/music_service.dart';
+import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/upload_chunk_source.dart';
+import 'package:quark/services/upload_manager.dart';
+import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_path_utils.dart';
+import 'package:quark/utils/folder_picker.dart';
+import 'package:quark/utils/music_config.dart';
 import 'package:quark/utils/safe_set_state_mixin.dart';
+import 'package:quark/utils/upload_destination.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
+import 'package:quark_widgets/quark_widgets.dart' show UploadTarget;
 
 /// Lists tracks, keeping those of [albumKey], album [artist] or [genre].
 typedef ListMusicTracksFn =
@@ -90,6 +105,49 @@ typedef UpdateMusicSmartPlaylistFn =
 typedef PreviewMusicSmartPlaylistFn =
     Future<SmartPlaylistPreview> Function(SmartPlaylistSpec spec, {int limit});
 
+/// Opens the device's file picker on the audio formats the music library
+/// indexes; empty when the person closed it.
+typedef PickMusicFn = Future<List<PendingUpload>> Function();
+
+/// Makes the folder [folderName] in [folderPath] on the drive [serial], null
+/// for built-in storage. A folder already there is left as it is.
+typedef CreateMusicFolderFn =
+    Future<void> Function(
+      String folderPath,
+      String folderName, {
+      String? serial,
+    });
+
+/// Fetches the drives the Quark manages, to choose where uploaded music goes.
+typedef ListMusicUploadDrivesFn = Future<List<StorageDevice>> Function();
+
+/// Hands [uploads] to the app's upload queue, bound for [uploadPath] on the
+/// drive [serial], null for built-in storage.
+typedef EnqueueMusicUploadsFn =
+    void Function({
+      required List<PendingUpload> uploads,
+      required String uploadPath,
+      String? serial,
+      String? note,
+    });
+
+/// Asks the person which drive, of [targets], the music goes to, starting on
+/// [initial], with [notice] above the list when set. Null when they closed
+/// the sheet.
+typedef ChooseMusicDriveFn =
+    Future<UploadTarget?> Function(
+      List<UploadTarget> targets,
+      UploadTarget initial,
+      String? notice,
+    );
+
+/// What [MusicController.uploadMusic] did: how many songs it sent, and how
+/// many files it turned away for not being supported audio.
+typedef UploadMusicOutcome = ({int uploaded, int refused});
+
+Future<List<PendingUpload>> _pickMusicFiles() =>
+    pickFileUploads(extensions: MusicConfig.extensions);
+
 /// State behind the Music pages (#3283): the library's songs, albums,
 /// artists and genres, its scan status, a genre filter on the songs, and
 /// search.
@@ -138,6 +196,13 @@ class MusicController extends ChangeNotifier with SafeNotifier {
         MusicService.deleteSmartPlaylist,
     PreviewMusicSmartPlaylistFn previewSmartPlaylist =
         MusicService.previewSmartPlaylist,
+    this.pickMusic = _pickMusicFiles,
+    this.createFolder = FilesService.createFolder,
+    this.listUploadDrives = listDevicesFresh,
+    EnqueueMusicUploadsFn? enqueueUploads,
+    Stream<UploadBatchResult>? uploadResults,
+    bool Function()? isAdmin,
+    String? Function()? currentUsername,
     Stream<FileEvent>? events,
     this.searchDelay = const Duration(milliseconds: 300),
   }) : _listTracks = listTracks,
@@ -160,7 +225,12 @@ class MusicController extends ChangeNotifier with SafeNotifier {
        _getSmartPlaylist = getSmartPlaylist,
        _updateSmartPlaylist = updateSmartPlaylist,
        _deleteSmartPlaylist = deleteSmartPlaylist,
-       _previewSmartPlaylist = previewSmartPlaylist {
+       _previewSmartPlaylist = previewSmartPlaylist,
+       enqueueUploads = enqueueUploads ?? UploadManager.instance.enqueue,
+       _uploadResults = uploadResults ?? UploadManager.instance.results,
+       _isAdmin = isAdmin ?? (() => AppSettings.instance.isAdmin.value),
+       _currentUsername =
+           currentUsername ?? (() => AppSettings.instance.username) {
     _events = (events ?? EventsService.instance.events).listen((event) {
       if (event.kind == 'music_library_changed' || event.kind == 'resync') {
         refresh();
@@ -179,6 +249,18 @@ class MusicController extends ChangeNotifier with SafeNotifier {
 
   /// Maximum entries shown in each history strip on the Music page.
   static const int historyLimit = 20;
+
+  /// Opens the file picker for Upload music.
+  final PickMusicFn pickMusic;
+
+  /// Makes the Music folder.
+  final CreateMusicFolderFn createFolder;
+
+  /// The drives music can be uploaded to, as they are now.
+  final ListMusicUploadDrivesFn listUploadDrives;
+
+  /// Sends the songs, through the queue Files uses.
+  final EnqueueMusicUploadsFn enqueueUploads;
 
   final ListMusicTracksFn _listTracks;
   final ListMusicAlbumsFn _listAlbums;
@@ -201,7 +283,13 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   final UpdateMusicSmartPlaylistFn _updateSmartPlaylist;
   final Future<void> Function(String name) _deleteSmartPlaylist;
   final PreviewMusicSmartPlaylistFn _previewSmartPlaylist;
+  final Stream<UploadBatchResult> _uploadResults;
+  final bool Function() _isAdmin;
+  final String? Function() _currentUsername;
   late final StreamSubscription<FileEvent> _events;
+  StreamSubscription<UploadBatchResult>? _resultsSub;
+  final _uploadReports = StreamController<String>.broadcast();
+  bool _uploading = false;
   Timer? _searchTimer;
 
   List<MusicTrack> _tracks = const [];
@@ -553,6 +641,97 @@ class MusicController extends ChangeNotifier with SafeNotifier {
     notifyListeners();
   }
 
+  /// One sentence each time songs [uploadMusic] sent have all landed, or some
+  /// failed: how many were uploaded, or from [Errors] what went wrong.
+  Stream<String> get uploadReports => _uploadReports.stream;
+
+  /// [items], dropped on the page, as files to send: a dropped folder's files
+  /// keep the folders they were in.
+  List<PendingUpload> filesFromDrop(List<DropItem> items) =>
+      flattenDroppedItems(
+        items,
+        // Reached only below the chunking threshold; a larger file goes out
+        // a slice at a time and is never read whole (#1629).
+        buildUpload: (file, name) async {
+          final bytes = await readDroppedFileBytes(file);
+          if (bytes == null || bytes.isEmpty) return null;
+          return http.MultipartFile.fromBytes('files', bytes, filename: name);
+        },
+        openChunkSource: openDroppedFileChunkSource,
+      ).uploads;
+
+  /// Uploads the audio files among [files] to the [MusicConfig.folderName]
+  /// folder, and turns the rest away (#6085). For an admin the folder is at
+  /// the top of a drive, and with more than one drive [chooseDrive] picks
+  /// which, starting on built-in storage; null when the person closed it.
+  /// Anyone else may write only their home, which is on built-in storage
+  /// alone, so their folder is `users/<name>/Music` there and no drive is
+  /// asked for (#5130). Throws when the drives cannot be listed or the folder
+  /// cannot be made; nothing is sent then.
+  Future<UploadMusicOutcome?> uploadMusic(
+    List<PendingUpload> files, {
+    required ChooseMusicDriveFn chooseDrive,
+  }) async {
+    final songs = [
+      for (final f in files)
+        if (MusicConfig.isMusic(f.name)) f,
+    ];
+    final refused = files.length - songs.length;
+    if (songs.isEmpty) return (uploaded: 0, refused: refused);
+    final isAdmin = _isAdmin();
+    final parent = landingPath(isAdmin: isAdmin, username: _currentUsername());
+    final serial = !isAdmin
+        ? ''
+        : await resolveUploadSerial(
+            listDevices: listUploadDrives,
+            chooseDevice: true,
+            pick: (targets, initial, notice) => chooseDrive(
+              targets,
+              targets.firstWhere(
+                (t) => t.serial.isEmpty && t.unavailableReason == null,
+                orElse: () => initial,
+              ),
+              notice,
+            ),
+          );
+    if (serial == null) return null;
+    await createFolder(
+      parent,
+      MusicConfig.folderName,
+      serial: serialOrNull(serial),
+    );
+    _resultsSub ??= _uploadResults.listen(_onUploadResult);
+    _uploading = true;
+    enqueueUploads(
+      uploads: songs,
+      uploadPath: joinPath(parent, MusicConfig.folderName),
+      serial: serialOrNull(serial),
+    );
+    return (uploaded: songs.length, refused: refused);
+  }
+
+  void _onUploadResult(UploadBatchResult result) {
+    if (!_uploading) return;
+    _uploading = false;
+    _uploadReports.add(uploadReport(result));
+    if (result.succeeded > 0) unawaited(refresh());
+  }
+
+  /// What to say once an upload run with music in it is over.
+  static String uploadReport(UploadBatchResult result) {
+    final notUploaded = result.total - result.succeeded - result.declined;
+    if (notUploaded > 0) {
+      return Errors.musicNotUploaded(
+        failed: notUploaded,
+        total: result.total,
+        reason: result.firstError,
+      );
+    }
+    final uploaded = result.succeeded;
+    if (uploaded == 0) return 'No songs were uploaded.';
+    return uploaded == 1 ? 'Uploaded 1 song.' : 'Uploaded $uploaded songs.';
+  }
+
   /// Queues a scan of the library, then lists it again so the page shows
   /// the scan under way. Returns the thrown object when the Quark refused,
   /// or null.
@@ -570,6 +749,8 @@ class MusicController extends ChangeNotifier with SafeNotifier {
   void dispose() {
     _searchTimer?.cancel();
     _events.cancel();
+    _resultsSub?.cancel();
+    _uploadReports.close();
     super.dispose();
   }
 }
