@@ -143,6 +143,22 @@ class DriveRestoreSummary {
 
   /// Whether the backup holds files of a drive that is not plugged in.
   bool get hasMissingDrives => folders.any((f) => !f.attached);
+
+  /// The combined size of the drives that are not plugged in.
+  int get missingDriveBytes =>
+      folders.where((f) => !f.attached).fold(0, (sum, f) => sum + f.sizeBytes);
+
+  /// A copy of this summary with [restoreBytes] replaced.
+  DriveRestoreSummary withRestoreBytes(int restoreBytes) => DriveRestoreSummary(
+    driveName: driveName,
+    run: run,
+    backupAt: backupAt,
+    accounts: accounts,
+    admins: admins,
+    folders: folders,
+    restoreBytes: restoreBytes,
+    runs: runs,
+  );
 }
 
 /// One backup on a drive.

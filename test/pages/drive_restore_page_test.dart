@@ -14,25 +14,27 @@ import '../support/pump.dart';
 /// Key, what comes back, the restore, and the refusals in plain words.
 void main() {
   final wholeKey = recoveryWords.take(recoveryPhraseWords).join(' ');
-  const summary = DriveRestoreSummary(
-    driveName: 'Backup A',
-    run: '2026-11-02 09.00',
-    backupAt: null,
-    accounts: 2,
-    admins: ['ada'],
-    folders: [
-      DriveRestoreFolder(
-        name: 'Built-in storage',
-        sizeBytes: 2048,
-        attached: true,
-      ),
-      DriveRestoreFolder(name: 'Photos', sizeBytes: 4096, attached: false),
-    ],
-    restoreBytes: 6144,
-  );
+  DriveRestoreSummary summaryFor({required bool missingToBuiltIn}) =>
+      DriveRestoreSummary(
+        driveName: 'Backup A',
+        run: '2026-11-02 09.00',
+        backupAt: null,
+        accounts: 2,
+        admins: const ['ada'],
+        folders: const [
+          DriveRestoreFolder(
+            name: 'Built-in storage',
+            sizeBytes: 2048,
+            attached: true,
+          ),
+          DriveRestoreFolder(name: 'Photos', sizeBytes: 4096, attached: false),
+        ],
+        restoreBytes: missingToBuiltIn ? 6144 : 2048,
+      );
 
   late List<String> calls;
   Object? inspectError;
+  Object? inspectWithMissingError;
 
   Future<GoRouter> pump(
     WidgetTester tester, {
@@ -50,11 +52,15 @@ void main() {
           ({
             required String serial,
             required String backupKey,
+            required bool missingToBuiltIn,
             String? run,
           }) async {
-            calls.add('inspect $serial');
+            calls.add('inspect $serial $missingToBuiltIn');
             if (inspectError != null) throw inspectError!;
-            return summary;
+            if (missingToBuiltIn && inspectWithMissingError != null) {
+              throw inspectWithMissingError!;
+            }
+            return summaryFor(missingToBuiltIn: missingToBuiltIn);
           },
       restore:
           ({
@@ -64,7 +70,7 @@ void main() {
             String? run,
           }) async {
             calls.add('restore $serial $missingToBuiltIn');
-            return summary;
+            return summaryFor(missingToBuiltIn: missingToBuiltIn);
           },
     );
     addTearDown(controller.dispose);
@@ -94,6 +100,7 @@ void main() {
   setUp(() {
     calls = [];
     inspectError = null;
+    inspectWithMissingError = null;
   });
 
   testWidgets('the key opens the drive, the restore runs, and sign-in takes '
@@ -119,15 +126,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('drive_restore_key_submit')));
     await tester.pumpAndSettle();
 
-    expect(calls, ['inspect USB1']);
+    expect(calls, ['inspect USB1 true']);
     expect(find.text('This is what comes back'), findsOneWidget);
-    expect(find.textContaining('holds 2 accounts'), findsOneWidget);
+    expect(
+      find.textContaining('holds 2 accounts and 6.0 KB of files'),
+      findsOneWidget,
+    );
     expect(find.text('Photos (not plugged in)'), findsOneWidget);
 
     await tester.tap(
       find.byKey(const ValueKey('drive_restore_confirm_missing_switch')),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('holds 2 accounts and 2.0 KB of files'),
+      findsOneWidget,
+    );
+    expect(calls, ['inspect USB1 true', 'inspect USB1 false']);
+
     await tester.tap(
       find.byKey(const ValueKey('drive_restore_confirm_restore')),
     );
@@ -135,6 +151,48 @@ void main() {
 
     expect(calls.last, 'restore USB1 false');
     expect(find.text('login restored=1'), findsOneWidget);
+  });
+
+  testWidgets('shows free-space warning before restore when missing drives do '
+      'not fit, and clears it when toggled off', (tester) async {
+    inspectWithMissingError = const DriveRestoreRefusedException(
+      'not_enough_space',
+      neededBytes: 6144,
+      freeBytes: 3072,
+    );
+    await pump(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('drive_restore_key_field')),
+      wholeKey,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('drive_restore_key_submit')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('This is what comes back'), findsOneWidget);
+    expect(
+      find.textContaining('holds 2 accounts and 6.0 KB of files'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('they need 6.0 KB and 3.0 KB is free'),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey('drive_restore_confirm_missing_switch')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('holds 2 accounts and 2.0 KB of files'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('drive_restore_confirm_error')),
+      findsNothing,
+    );
   });
 
   testWidgets('a wrong key says so in plain words and restores nothing', (
@@ -154,7 +212,7 @@ void main() {
     expect(find.textContaining('do not open this drive'), findsOneWidget);
     expect(find.textContaining('wrong_backup_key'), findsNothing);
     expect(find.text('This is what comes back'), findsNothing);
-    expect(calls, ['inspect USB1']);
+    expect(calls, ['inspect USB1 true']);
   });
 
   testWidgets('a damaged newest backup offers the earlier one', (tester) async {
