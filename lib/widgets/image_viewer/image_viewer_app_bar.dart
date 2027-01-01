@@ -105,6 +105,102 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
       if (showNav) counter,
       if (date != null) '${CalendarLabels.monthShort(date.month)} ${date.day}',
     ].join(' · ');
+    final spacing = QuarkTokens.of(context).spacingSm;
+    final split = isDesktop
+        ? QuarkDisplayFeatures.of(
+            context,
+          ).splitFor(direction: Directionality.of(context), minSeamWidth: 0)
+        : null;
+    final navButtons = [
+      QuarkBarIconButton(
+        key: const ValueKey('image_viewer_previous'),
+        icon: QuarkIcons.chevron_left,
+        tooltip: 'Previous (←)',
+        onPressed: hasPrev ? onPrevious : null,
+      ),
+      QuarkBarIconButton(
+        key: const ValueKey('image_viewer_next'),
+        icon: QuarkIcons.chevron_right,
+        tooltip: 'Next (→)',
+        onPressed: hasNext ? onNext : null,
+      ),
+    ];
+    final actionRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: spacing,
+      children: [
+        if (isDesktop) ...[
+          if (showNav && split == null) ...navButtons,
+          QuarkBarIconButton(
+            key: const ValueKey('image_viewer_favorite'),
+            icon: isFavorite ? QuarkIcons.star : QuarkIcons.star_border,
+            tooltip: 'Favorite (F)',
+            onPressed: onToggleFavorite,
+          ),
+          QuarkBarIconButton(
+            key: const ValueKey('image_viewer_rotate'),
+            icon: QuarkIcons.rotate_90_degrees_cw_outlined,
+            tooltip: 'Rotate 90° CW (R)',
+            onPressed: onRotate,
+          ),
+          if (onEdit != null)
+            QuarkBarIconButton(
+              key: const ValueKey('image_viewer_edit'),
+              icon: QuarkIcons.tune,
+              tooltip: 'Edit',
+              onPressed: onEdit,
+            ),
+          if (relPath != null)
+            QuarkBarIconButton(
+              key: const ValueKey('image_viewer_download'),
+              icon: QuarkIcons.download_outlined,
+              tooltip: 'Download',
+              onPressed: onDownload,
+            ),
+          if (onSaveToDevice != null)
+            QuarkBarIconButton(
+              key: const ValueKey('image_viewer_save_to_device'),
+              icon: QuarkIcons.download_outlined,
+              tooltip: 'Save to device',
+              onPressed: onSaveToDevice,
+            ),
+          if (onSaveToFiles != null)
+            QuarkBarIconButton(
+              key: const ValueKey('image_viewer_save_to_files'),
+              icon: QuarkIcons.folder,
+              tooltip: 'Save to my files',
+              onPressed: onSaveToFiles,
+            ),
+          QuarkBarIconButton(
+            key: const ValueKey('image_viewer_info'),
+            icon: sidebarOpen ? QuarkIcons.info : QuarkIcons.info_outline,
+            tooltip: 'Info (I)',
+            onPressed: onToggleSidebar,
+          ),
+        ],
+        if (!moreMenu.isEmpty)
+          // A Builder for the button's own box, which the menu opens
+          // under.
+          Builder(
+            builder: (context) => QuarkBarIconButton(
+              key: const ValueKey('image_viewer_more'),
+              icon: QuarkIcons.more_vert,
+              tooltip: 'More options',
+              onPressed: () =>
+                  moreMenu.showAt(context, quarkMenuAnchor(context)),
+            ),
+          ),
+        // Keyboard shortcuts need a keyboard and a wider bar.
+        if (isDesktop) ...[
+          QuarkBarIconButton(
+            key: const ValueKey('image_viewer_shortcuts'),
+            icon: QuarkIcons.keyboard_outlined,
+            tooltip: 'Keyboard shortcuts (?)',
+            onPressed: onShowShortcuts,
+          ),
+        ],
+      ],
+    );
     return ChromeAppBar(
       leading: Center(
         child: QuarkBarIconButton(
@@ -116,12 +212,26 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
       title: isDesktop
           ? (showNav
-                ? Text(
-                    counter,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: tokens.secondaryForeground,
-                    ),
-                  )
+                ? split == null
+                      ? Text(
+                          counter,
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: tokens.secondaryForeground,
+                          ),
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: spacing,
+                          children: [
+                            Text(
+                              counter,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: tokens.secondaryForeground,
+                              ),
+                            ),
+                            ...navButtons,
+                          ],
+                        )
                 : null)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -149,95 +259,16 @@ class ImageViewerAppBar extends StatelessWidget implements PreferredSizeWidget {
               ],
             ),
       actions: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: QuarkTokens.of(context).spacingSm,
-          children: [
-            if (isDesktop) ...[
-              if (showNav) ...[
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_previous'),
-                  icon: QuarkIcons.chevron_left,
-                  tooltip: 'Previous (←)',
-                  onPressed: hasPrev ? onPrevious : null,
-                ),
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_next'),
-                  icon: QuarkIcons.chevron_right,
-                  tooltip: 'Next (→)',
-                  onPressed: hasNext ? onNext : null,
-                ),
-              ],
-              QuarkBarIconButton(
-                key: const ValueKey('image_viewer_favorite'),
-                icon: isFavorite ? QuarkIcons.star : QuarkIcons.star_border,
-                tooltip: 'Favorite (F)',
-                onPressed: onToggleFavorite,
-              ),
-              QuarkBarIconButton(
-                key: const ValueKey('image_viewer_rotate'),
-                icon: QuarkIcons.rotate_90_degrees_cw_outlined,
-                tooltip: 'Rotate 90° CW (R)',
-                onPressed: onRotate,
-              ),
-              if (onEdit != null)
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_edit'),
-                  icon: QuarkIcons.tune,
-                  tooltip: 'Edit',
-                  onPressed: onEdit,
-                ),
-              if (relPath != null)
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_download'),
-                  icon: QuarkIcons.download_outlined,
-                  tooltip: 'Download',
-                  onPressed: onDownload,
-                ),
-              if (onSaveToDevice != null)
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_save_to_device'),
-                  icon: QuarkIcons.download_outlined,
-                  tooltip: 'Save to device',
-                  onPressed: onSaveToDevice,
-                ),
-              if (onSaveToFiles != null)
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_save_to_files'),
-                  icon: QuarkIcons.folder,
-                  tooltip: 'Save to my files',
-                  onPressed: onSaveToFiles,
-                ),
-              QuarkBarIconButton(
-                key: const ValueKey('image_viewer_info'),
-                icon: sidebarOpen ? QuarkIcons.info : QuarkIcons.info_outline,
-                tooltip: 'Info (I)',
-                onPressed: onToggleSidebar,
-              ),
-            ],
-            if (!moreMenu.isEmpty)
-              // A Builder for the button's own box, which the menu opens
-              // under.
-              Builder(
-                builder: (context) => QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_more'),
-                  icon: QuarkIcons.more_vert,
-                  tooltip: 'More options',
-                  onPressed: () =>
-                      moreMenu.showAt(context, quarkMenuAnchor(context)),
-                ),
-              ),
-            // Keyboard shortcuts need a keyboard and a wider bar.
-            if (isDesktop) ...[
-              QuarkBarIconButton(
-                key: const ValueKey('image_viewer_shortcuts'),
-                icon: QuarkIcons.keyboard_outlined,
-                tooltip: 'Keyboard shortcuts (?)',
-                onPressed: onShowShortcuts,
-              ),
-            ],
-          ],
-        ),
+        if (split == null)
+          actionRow
+        else
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: split.contentSubScreen.width),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: actionRow,
+            ),
+          ),
       ],
     );
   }

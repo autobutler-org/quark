@@ -8,6 +8,7 @@ import '../core/empty_state_widget.dart';
 import '../core/quark_loader.dart';
 import '../document_view/quark_document.dart';
 import '../document_view/quark_document_view.dart';
+import '../layout/quark_display_features.dart';
 import '../models/book_chapter.dart';
 import '../models/book_highlight.dart';
 import '../models/book_highlight_color.dart';
@@ -24,6 +25,7 @@ import '../models/book_selection_action.dart';
 import '../models/reader_tap_layout.dart';
 import '../models/reading_ruler.dart';
 import '../theme/quark_reader_palette.dart';
+import '../theme/quark_tokens.dart';
 import 'quark_book_view/book_paged_view.dart';
 import 'quark_book_view/book_scroll_view.dart';
 import 'quark_book_view/book_selection_controller.dart';
@@ -502,7 +504,7 @@ class _QuarkBookViewState extends State<QuarkBookView> {
     final runTap = hasRunTap ? _onRunTap : null;
 
     if (widget.mode == BookReadingMode.scrolling) {
-      return BookScrollView(
+      final scrollView = BookScrollView(
         chapterCount: widget.chapterCount,
         chapterBuilder: widget.chapterBuilder,
         style: widget.style,
@@ -529,6 +531,24 @@ class _QuarkBookViewState extends State<QuarkBookView> {
         onHighlightNoteTap: widget.onHighlightNoteTap,
         onHighlightCopy: widget.onHighlightCopy,
         onHighlightRemove: widget.onHighlightRemove,
+      );
+      final split = QuarkDisplayFeatures.of(
+        context,
+      ).splitFor(direction: Directionality.of(context), minSeamWidth: 0);
+      if (split == null) return scrollView;
+      return ColoredBox(
+        color: widget.style.pageColor ?? QuarkTokens.of(context).background,
+        child: Align(
+          alignment: AlignmentDirectional.topStart,
+          child: SizedBox(
+            width: split.paneWidth,
+            child: QuarkDisplayFeatures.scopeToSubScreen(
+              context,
+              split.paneSubScreen,
+              child: scrollView,
+            ),
+          ),
+        ),
       );
     }
 

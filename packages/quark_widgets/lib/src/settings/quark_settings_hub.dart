@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../layout/quark_display_features.dart';
 import '../layout/quark_split_view.dart';
 import '../models/settings_hub_item.dart';
 import '../theme/quark_tokens.dart';
@@ -156,24 +157,50 @@ class QuarkSettingsHub extends StatelessWidget {
             ],
           );
         }
+        final split = QuarkDisplayFeatures.of(
+          context,
+        ).splitFor(direction: Directionality.of(context), minSeamWidth: 1);
+        final list = SettingsHubList(
+          groups: groups,
+          onSelect: onSelect,
+          selectedId: open.id,
+          dense: true,
+          header: header,
+          searchQuery: searchQuery,
+          onSearchChanged: onSearchChanged,
+          searchHint: searchHint,
+        );
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SizedBox(
-              width: QuarkSplitView.defaultSidebarWidth,
-              child: SettingsHubList(
-                groups: groups,
-                onSelect: onSelect,
-                selectedId: open.id,
-                dense: true,
-                header: header,
-                searchQuery: searchQuery,
-                onSearchChanged: onSearchChanged,
-                searchHint: searchHint,
-              ),
+              width: split?.paneWidth ?? QuarkSplitView.defaultSidebarWidth,
+              child: split == null
+                  ? list
+                  : QuarkDisplayFeatures.scopeToSubScreen(
+                      context,
+                      split.paneSubScreen,
+                      child: list,
+                    ),
             ),
-            VerticalDivider(width: 1, color: tokens.border),
-            Expanded(child: content),
+            if (split == null)
+              VerticalDivider(width: 1, color: tokens.border)
+            else
+              SizedBox(
+                width: split.seamWidth,
+                child: Center(
+                  child: VerticalDivider(width: 1, color: tokens.border),
+                ),
+              ),
+            Expanded(
+              child: split == null
+                  ? content
+                  : QuarkDisplayFeatures.scopeToSubScreen(
+                      context,
+                      split.contentSubScreen,
+                      child: content,
+                    ),
+            ),
           ],
         );
       },

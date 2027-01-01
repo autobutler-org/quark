@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../layout/quark_app_bar.dart';
+import '../layout/quark_display_features.dart';
+import '../layout/quark_resizable_pane.dart';
 import '../theme/quark_tokens.dart';
 import 'quark_reader_panel/reader_panel_header.dart';
 
@@ -96,7 +98,24 @@ class QuarkReaderPanel extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < QuarkAppBar.compactBreakpoint;
+        final features = QuarkDisplayFeatures.of(context);
+        final tabletop = features.tabletopSplitFor(
+          bodyHeight: constraints.maxHeight,
+          bottomInset: MediaQuery.viewInsetsOf(context).bottom,
+        );
+        final useTabletop =
+            tabletop != null &&
+            tabletop.topHeight > 0 &&
+            tabletop.bottomHeight > 0;
+        final verticalSplit = useTabletop
+            ? null
+            : features.splitFor(
+                direction: Directionality.of(context),
+                edge: QuarkPaneEdge.end,
+                minSeamWidth: 1,
+              );
+        final compact =
+            useTabletop || constraints.maxWidth < QuarkAppBar.compactBreakpoint;
         final divider = BorderSide(color: tokens.border);
         // Its own Material, over the colored box, so a switch or swatch in
         // the panel shows its ink.
@@ -121,14 +140,42 @@ class QuarkReaderPanel extends StatelessWidget {
             ),
           ),
         );
+        final media = MediaQuery.of(context);
+        final pageMedia = !isOpen
+            ? media
+            : useTabletop
+            ? media.removeDisplayFeatures(tabletop.topSubScreen)
+            : verticalSplit != null
+            ? media.removeDisplayFeatures(verticalSplit.contentSubScreen)
+            : media;
         // The page keeps its place in the tree whether the panel is open or
         // not, so opening the panel never rebuilds the page from scratch.
         return Flex(
           direction: compact ? Axis.vertical : Axis.horizontal,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(child: page),
-            if (isOpen && compact)
+            Expanded(
+              child: MediaQuery(data: pageMedia, child: page),
+            ),
+            if (isOpen && useTabletop) ...[
+              SizedBox(height: tabletop.seamHeight),
+              SizedBox(
+                height: tabletop.bottomHeight,
+                child: MediaQuery(
+                  data: media.removeDisplayFeatures(tabletop.bottomSubScreen),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.card,
+                      border: Border(top: divider),
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(tokens.radiusLg),
+                      ),
+                    ),
+                    child: panel,
+                  ),
+                ),
+              ),
+            ] else if (isOpen && compact)
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxHeight:
@@ -145,18 +192,28 @@ class QuarkReaderPanel extends StatelessWidget {
                   ),
                   child: panel,
                 ),
-              ),
-            if (isOpen && !compact)
+              )
+            else if (isOpen && !compact) ...[
+              if (verticalSplit != null && verticalSplit.seamWidth > 1)
+                SizedBox(width: verticalSplit.seamWidth),
               SizedBox(
-                width: sideWidth,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: tokens.card,
-                    border: BorderDirectional(start: divider),
+                width: verticalSplit?.paneWidth ?? sideWidth,
+                child: MediaQuery(
+                  data: verticalSplit == null
+                      ? media
+                      : media.removeDisplayFeatures(
+                          verticalSplit.paneSubScreen,
+                        ),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tokens.card,
+                      border: BorderDirectional(start: divider),
+                    ),
+                    child: panel,
                   ),
-                  child: panel,
                 ),
               ),
+            ],
           ],
         );
       },

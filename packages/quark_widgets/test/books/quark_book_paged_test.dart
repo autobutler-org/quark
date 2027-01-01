@@ -3,6 +3,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1560,5 +1561,54 @@ void main() {
     final toEnd = controller.scrollBy(10000);
     await tester.pump();
     expect(toEnd, BookScrollStepStatus.reachedBookEnd);
+  });
+
+  testWidgets('book posture aligns the two-page spread across a vertical hinge '
+      '(#6047)', (tester) async {
+    const size = Size(951, 669);
+    const hinge = Rect.fromLTRB(467, 0, 484, 669);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            displayFeatures: const [
+              DisplayFeature(
+                bounds: hinge,
+                type: DisplayFeatureType.hinge,
+                state: DisplayFeatureState.postureHalfOpened,
+              ),
+            ],
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: QuarkBookView(
+            chapterCount: 1,
+            showPageControls: true,
+            chapterBuilder: (c) => BookChapterLoaded(_chapterBlocks(c)),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final leftPage = tester.getRect(find.byKey(const ValueKey('book_page_0')));
+    final rightPage = tester.getRect(find.byKey(const ValueKey('book_page_1')));
+    final prevBtn = tester.getRect(
+      find.byKey(const ValueKey('book_page_previous')),
+    );
+    final nextBtn = tester.getRect(
+      find.byKey(const ValueKey('book_page_next')),
+    );
+    expect(leftPage.right, lessThanOrEqualTo(hinge.left));
+    expect(rightPage.left, greaterThanOrEqualTo(hinge.right));
+    expect(prevBtn.overlaps(hinge), isFalse);
+    expect(nextBtn.overlaps(hinge), isFalse);
+    expect(tester.takeException(), isNull);
   });
 }

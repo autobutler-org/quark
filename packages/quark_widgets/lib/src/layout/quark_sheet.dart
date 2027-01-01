@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../theme/quark_tokens.dart';
 import 'quark_app_bar.dart';
+import 'quark_display_features.dart';
 import 'quark_sheet/quark_adaptive_sheet_route.dart';
 
 /// Shows [builder]'s content in a [QuarkSheet] titled [title], as a modal
@@ -60,8 +63,12 @@ Future<T?> showQuarkSheet<T>(
       ),
     );
   }
+  final features = QuarkDisplayFeatures.of(context);
+  final direction = Directionality.of(context);
+  final anchor = features.bottomSheetAnchor(direction);
   return showModalBottomSheet<T>(
     context: context,
+    anchorPoint: anchor,
     isScrollControlled: true,
     useSafeArea: true,
     backgroundColor: tokens.card,
@@ -71,12 +78,17 @@ Future<T?> showQuarkSheet<T>(
       ),
     ),
     clipBehavior: Clip.antiAlias,
-    builder: (sheetContext) => QuarkSheet(
-      title: title,
-      onClose: () => Navigator.of(sheetContext).pop(),
-      scrollable: scrollable,
-      child: builder(sheetContext),
-    ),
+    builder: (sheetContext) =>
+        QuarkDisplayFeatures.of(sheetContext).avoidSubScreen(
+          sheetContext,
+          anchorPoint: anchor,
+          child: QuarkSheet(
+            title: title,
+            onClose: () => Navigator.of(sheetContext).pop(),
+            scrollable: scrollable,
+            child: builder(sheetContext),
+          ),
+        ),
   );
 }
 
@@ -163,15 +175,24 @@ class QuarkSheet extends StatelessWidget {
         final available = constraints.hasBoundedHeight
             ? constraints.maxHeight
             : MediaQuery.sizeOf(context).height;
-        if (available * heightFactor < chromeHeight) {
+        final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+        final tabletop = handle
+            ? QuarkDisplayFeatures.of(context).tabletopSplitFor(
+                bodyHeight: available,
+                bottomInset: bottomInset,
+              )
+            : null;
+        final maxSheetHeight =
+            tabletop != null && tabletop.bottomHeight >= chromeHeight
+            ? math.min(available * heightFactor, tabletop.bottomHeight)
+            : available * heightFactor;
+        if (maxSheetHeight < chromeHeight) {
           return const SizedBox.shrink();
         }
         return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: available * heightFactor),
+          constraints: BoxConstraints(maxHeight: maxSheetHeight),
           child: Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(context).bottom,
-            ),
+            padding: EdgeInsets.only(bottom: bottomInset),
             child: SafeArea(
               top: false,
               child: Column(

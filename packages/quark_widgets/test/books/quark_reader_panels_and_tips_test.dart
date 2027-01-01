@@ -1,4 +1,5 @@
-import 'dart:ui' show Tristate;
+import 'dart:ui'
+    show DisplayFeature, DisplayFeatureState, DisplayFeatureType, Tristate;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,6 +79,79 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('test_close')));
       expect(closed, 1);
     });
+
+    testWidgets('aligns page and panel across a vertical hinge (#6047)', (
+      tester,
+    ) async {
+      const size = Size(951, 669);
+      const hinge = Rect.fromLTRB(467, 0, 484, 669);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              displayFeatures: const [
+                DisplayFeature(
+                  bounds: hinge,
+                  type: DisplayFeatureType.hinge,
+                  state: DisplayFeatureState.postureHalfOpened,
+                ),
+              ],
+            ),
+            child: child!,
+          ),
+          home: Scaffold(body: panel()),
+        ),
+      );
+      await tester.pump();
+
+      final pageRect = tester.getRect(page);
+      final panelRect = tester.getRect(sheet);
+      expect(pageRect.right, lessThanOrEqualTo(hinge.left));
+      expect(panelRect.left, greaterThanOrEqualTo(hinge.right));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'splits page above and panel below a horizontal tabletop fold (#6047)',
+      (tester) async {
+        const size = Size(669, 951);
+        const hinge = Rect.fromLTRB(0, 467, 669, 484);
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                displayFeatures: const [
+                  DisplayFeature(
+                    bounds: hinge,
+                    type: DisplayFeatureType.hinge,
+                    state: DisplayFeatureState.postureHalfOpened,
+                  ),
+                ],
+              ),
+              child: child!,
+            ),
+            home: Scaffold(body: panel()),
+          ),
+        );
+        await tester.pump();
+
+        final pageRect = tester.getRect(page);
+        final panelRect = tester.getRect(sheet);
+        expect(pageRect.bottom, lessThanOrEqualTo(hinge.top));
+        expect(panelRect.top, greaterThanOrEqualTo(hinge.bottom));
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testBothViewports('opening and closing keeps the page\'s state', (
       tester,

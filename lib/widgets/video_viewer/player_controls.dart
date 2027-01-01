@@ -88,6 +88,182 @@ class PlayerControls extends StatelessWidget {
         final position = value.position;
         final isMuted = value.volume == 0;
 
+        final split = QuarkDisplayFeatures.of(
+          context,
+        ).splitFor(direction: Directionality.of(context), minSeamWidth: 0);
+        final buttonChildren = <Widget>[
+          IconButton(
+            tooltip: value.isPlaying ? 'Pause (Space)' : 'Play (Space)',
+            onPressed: () {
+              onInteraction();
+              value.isPlaying ? controller.pause() : controller.play();
+            },
+            icon: Icon(
+              value.isPlaying ? QuarkIcons.pause : QuarkIcons.play_arrow,
+              color: Colors.white,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Back 10 seconds (←)',
+            onPressed: () {
+              onInteraction();
+              _seekBy(const Duration(seconds: -10));
+            },
+            icon: const Icon(QuarkIcons.replay_10, color: Colors.white),
+          ),
+          IconButton(
+            tooltip: 'Forward 10 seconds (→)',
+            onPressed: () {
+              onInteraction();
+              _seekBy(const Duration(seconds: 10));
+            },
+            icon: const Icon(QuarkIcons.forward_10, color: Colors.white),
+          ),
+          Text(
+            '${formatPlaybackTime(position)} / ${formatPlaybackTime(duration)}',
+            style: const TextStyle(color: Colors.white),
+          ),
+          IconButton(
+            tooltip: isMuted ? 'Unmute' : 'Mute',
+            onPressed: () {
+              onInteraction();
+              controller.setVolume(isMuted ? 1 : 0);
+            },
+            icon: Icon(
+              isMuted ? QuarkIcons.volume_off : QuarkIcons.volume_up,
+              color: Colors.white,
+            ),
+          ),
+          QuarkPlaybackSpeedMenu(
+            speed: value.playbackSpeed,
+            onSelected: (speed) {
+              onInteraction();
+              controller.setPlaybackSpeed(speed);
+            },
+            textStyle: const TextStyle(color: Colors.white),
+          ),
+          if (onSubtitles case final onSubtitles?)
+            IconButton(
+              key: const ValueKey('video_subtitles_button'),
+              tooltip: 'Subtitles',
+              onPressed: () {
+                onInteraction();
+                onSubtitles();
+              },
+              icon: Icon(
+                subtitlesOn ? QuarkIcons.subtitles : QuarkIcons.subtitles_off,
+                color: Colors.white,
+              ),
+            ),
+          if (onChapters case final onChapters?)
+            IconButton(
+              key: const ValueKey('video_chapters_button'),
+              tooltip: 'Chapters',
+              onPressed: () {
+                onInteraction();
+                onChapters();
+              },
+              icon: const Icon(
+                QuarkIcons.format_list_numbered,
+                color: Colors.white,
+              ),
+            ),
+          if (onSmallWindow case final onSmallWindow?)
+            IconButton(
+              key: const ValueKey('video_small_window_button'),
+              tooltip: 'Small window',
+              onPressed: onSmallWindow,
+              icon: const Icon(
+                QuarkIcons.picture_in_picture,
+                color: Colors.white,
+              ),
+            ),
+          if (!trimMode)
+            PictureInPictureButton(
+              player: controller,
+              onInteraction: onInteraction,
+            ),
+          IconButton(
+            tooltip: isFullscreen ? 'Exit full screen' : 'Full screen',
+            onPressed: () {
+              onInteraction();
+              onToggleFullscreen();
+            },
+            icon: Icon(
+              isFullscreen ? QuarkIcons.fullscreen_exit : QuarkIcons.fullscreen,
+              color: Colors.white,
+            ),
+          ),
+        ];
+        final controlsBody = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: split == null
+              ? CrossAxisAlignment.center
+              : CrossAxisAlignment.start,
+          children: [
+            if (trimMode)
+              TrimBar(
+                // Drawn over the video's dark scrim.
+                foreground: Colors.white,
+                start: trimStart,
+                end: trimEnd,
+                position: duration > Duration.zero
+                    ? position.inMilliseconds / duration.inMilliseconds
+                    : 0.0,
+                duration: controller.value.duration,
+                onStartChanged: (v) {
+                  onTrimStartChanged?.call(v);
+                  final ms = (v * controller.value.duration.inMilliseconds)
+                      .round();
+                  controller.seekTo(Duration(milliseconds: ms));
+                },
+                onEndChanged: (v) {
+                  onTrimEndChanged?.call(v);
+                  final ms = (v * controller.value.duration.inMilliseconds)
+                      .round();
+                  controller.seekTo(Duration(milliseconds: ms));
+                },
+              )
+            else
+              // The scrubber's drag is a tap target. Merge this label onto it
+              // (#3938).
+              Stack(
+                children: [
+                  MergeSemantics(
+                    child: Semantics(
+                      label: 'Playback position',
+                      child: VideoProgressIndicator(
+                        controller,
+                        allowScrubbing: !trimMode,
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        colors: VideoProgressColors(
+                          playedColor: Theme.of(context).colorScheme.primary,
+                          bufferedColor: Colors.white54,
+                          backgroundColor: Colors.white24,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: ChapterMarkers(
+                      chapters: chapters,
+                      duration: duration,
+                    ),
+                  ),
+                ],
+              ),
+            if (split == null)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: buttonChildren),
+              )
+            else
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: buttonChildren,
+              ),
+          ],
+        );
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: const BoxDecoration(
@@ -97,189 +273,15 @@ class PlayerControls extends StatelessWidget {
               colors: [Colors.transparent, Color(0xB3000000)],
             ),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (trimMode)
-                TrimBar(
-                  // Drawn over the video's dark scrim.
-                  foreground: Colors.white,
-                  start: trimStart,
-                  end: trimEnd,
-                  position: duration > Duration.zero
-                      ? position.inMilliseconds / duration.inMilliseconds
-                      : 0.0,
-                  duration: controller.value.duration,
-                  onStartChanged: (v) {
-                    onTrimStartChanged?.call(v);
-                    final ms = (v * controller.value.duration.inMilliseconds)
-                        .round();
-                    controller.seekTo(Duration(milliseconds: ms));
-                  },
-                  onEndChanged: (v) {
-                    onTrimEndChanged?.call(v);
-                    final ms = (v * controller.value.duration.inMilliseconds)
-                        .round();
-                    controller.seekTo(Duration(milliseconds: ms));
-                  },
-                )
-              else
-                // The scrubber's drag is a tap target. Merge this label onto it
-                // (#3938).
-                Stack(
-                  children: [
-                    MergeSemantics(
-                      child: Semantics(
-                        label: 'Playback position',
-                        child: VideoProgressIndicator(
-                          controller,
-                          allowScrubbing: !trimMode,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          colors: VideoProgressColors(
-                            playedColor: Theme.of(context).colorScheme.primary,
-                            bufferedColor: Colors.white54,
-                            backgroundColor: Colors.white24,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned.fill(
-                      child: ChapterMarkers(
-                        chapters: chapters,
-                        duration: duration,
-                      ),
-                    ),
-                  ],
+          child: split == null
+              ? controlsBody
+              : Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: SizedBox(
+                    width: (split.paneWidth - 24).clamp(0.0, double.infinity),
+                    child: controlsBody,
+                  ),
                 ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: value.isPlaying
-                          ? 'Pause (Space)'
-                          : 'Play (Space)',
-                      onPressed: () {
-                        onInteraction();
-                        value.isPlaying
-                            ? controller.pause()
-                            : controller.play();
-                      },
-                      icon: Icon(
-                        value.isPlaying
-                            ? QuarkIcons.pause
-                            : QuarkIcons.play_arrow,
-                        color: Colors.white,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Back 10 seconds (←)',
-                      onPressed: () {
-                        onInteraction();
-                        _seekBy(const Duration(seconds: -10));
-                      },
-                      icon: const Icon(
-                        QuarkIcons.replay_10,
-                        color: Colors.white,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Forward 10 seconds (→)',
-                      onPressed: () {
-                        onInteraction();
-                        _seekBy(const Duration(seconds: 10));
-                      },
-                      icon: const Icon(
-                        QuarkIcons.forward_10,
-                        color: Colors.white,
-                      ),
-                    ),
-                    Text(
-                      '${formatPlaybackTime(position)} / ${formatPlaybackTime(duration)}',
-                      style: const TextStyle(color: Colors.white),
-                    ),
-                    IconButton(
-                      tooltip: isMuted ? 'Unmute' : 'Mute',
-                      onPressed: () {
-                        onInteraction();
-                        controller.setVolume(isMuted ? 1 : 0);
-                      },
-                      icon: Icon(
-                        isMuted ? QuarkIcons.volume_off : QuarkIcons.volume_up,
-                        color: Colors.white,
-                      ),
-                    ),
-                    QuarkPlaybackSpeedMenu(
-                      speed: value.playbackSpeed,
-                      onSelected: (speed) {
-                        onInteraction();
-                        controller.setPlaybackSpeed(speed);
-                      },
-                      textStyle: const TextStyle(color: Colors.white),
-                    ),
-                    if (onSubtitles case final onSubtitles?)
-                      IconButton(
-                        key: const ValueKey('video_subtitles_button'),
-                        tooltip: 'Subtitles',
-                        onPressed: () {
-                          onInteraction();
-                          onSubtitles();
-                        },
-                        icon: Icon(
-                          subtitlesOn
-                              ? QuarkIcons.subtitles
-                              : QuarkIcons.subtitles_off,
-                          color: Colors.white,
-                        ),
-                      ),
-                    if (onChapters case final onChapters?)
-                      IconButton(
-                        key: const ValueKey('video_chapters_button'),
-                        tooltip: 'Chapters',
-                        onPressed: () {
-                          onInteraction();
-                          onChapters();
-                        },
-                        icon: const Icon(
-                          QuarkIcons.format_list_numbered,
-                          color: Colors.white,
-                        ),
-                      ),
-                    if (onSmallWindow case final onSmallWindow?)
-                      IconButton(
-                        key: const ValueKey('video_small_window_button'),
-                        tooltip: 'Small window',
-                        onPressed: onSmallWindow,
-                        icon: const Icon(
-                          QuarkIcons.picture_in_picture,
-                          color: Colors.white,
-                        ),
-                      ),
-                    if (!trimMode)
-                      PictureInPictureButton(
-                        player: controller,
-                        onInteraction: onInteraction,
-                      ),
-                    IconButton(
-                      tooltip: isFullscreen
-                          ? 'Exit full screen'
-                          : 'Full screen',
-                      onPressed: () {
-                        onInteraction();
-                        onToggleFullscreen();
-                      },
-                      icon: Icon(
-                        isFullscreen
-                            ? QuarkIcons.fullscreen_exit
-                            : QuarkIcons.fullscreen,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
         );
       },
     );

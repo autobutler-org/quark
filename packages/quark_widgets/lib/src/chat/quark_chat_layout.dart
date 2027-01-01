@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark_icons/quark_icons.dart';
 
 import '../layout/quark_bar_icon_button.dart';
+import '../layout/quark_display_features.dart';
 import '../layout/quark_resizable_pane.dart';
 import '../layout/quark_sheet.dart';
 import '../layout/quark_split_view.dart';
@@ -306,26 +307,19 @@ class QuarkChatLayout extends StatelessWidget {
     );
 
     if (wide) {
-      return Row(
+      final split = isChannelPaneCollapsed
+          ? null
+          : QuarkDisplayFeatures.of(
+              context,
+            ).splitFor(direction: Directionality.of(context));
+      final channelSurface = Material(
+        key: const ValueKey('chat_layout_channels'),
+        color: tokens.sidebar,
+        child: channelList,
+      );
+      final trailingPanes = Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          QuarkResizablePane(
-            id: 'chat_channels',
-            semanticLabel: 'Resize channels',
-            width: channelPaneWidth,
-            defaultWidth: channelListWidth,
-            isCollapsed: isChannelPaneCollapsed,
-            maxFraction: paneMaxFraction,
-            onWidthChanged: onChannelPaneWidthChanged,
-            onCollapsedChanged: onChannelPaneCollapsedChanged,
-            // A Material, not a ColoredBox: the lists' ListTiles paint their
-            // ink on the nearest Material, which a ColoredBox would cover.
-            child: Material(
-              key: const ValueKey('chat_layout_channels'),
-              color: tokens.sidebar,
-              child: channelList,
-            ),
-          ),
           Expanded(child: messagePane),
           if (branch != null)
             QuarkResizablePane(
@@ -334,7 +328,7 @@ class QuarkChatLayout extends StatelessWidget {
               edge: QuarkPaneEdge.end,
               width: branchPaneWidth,
               defaultWidth: branchWidth,
-              maxFraction: paneMaxFraction,
+              maxFraction: split == null ? paneMaxFraction : 0.45,
               onWidthChanged: onBranchPaneWidthChanged,
               child: Material(
                 key: const ValueKey('chat_layout_branch'),
@@ -350,7 +344,7 @@ class QuarkChatLayout extends StatelessWidget {
               width: memberPaneWidth,
               defaultWidth: memberListWidth,
               isCollapsed: isMemberPaneCollapsed,
-              maxFraction: paneMaxFraction,
+              maxFraction: split == null ? paneMaxFraction : 0.45,
               onWidthChanged: onMemberPaneWidthChanged,
               onCollapsedChanged: onMemberPaneCollapsedChanged,
               child: Material(
@@ -359,6 +353,44 @@ class QuarkChatLayout extends StatelessWidget {
                 child: memberList,
               ),
             ),
+        ],
+      );
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          QuarkResizablePane(
+            id: 'chat_channels',
+            semanticLabel: 'Resize channels',
+            width: split?.paneWidth ?? channelPaneWidth,
+            defaultWidth: channelListWidth,
+            minWidth: split == null ? QuarkResizablePane.defaultMinWidth : 0,
+            maxWidth: split == null
+                ? QuarkResizablePane.defaultMaxWidth
+                : double.infinity,
+            isCollapsed: isChannelPaneCollapsed,
+            maxFraction: split == null ? paneMaxFraction : 1,
+            seamWidth: split?.seamWidth ?? QuarkResizablePane.handleWidth,
+            onWidthChanged: onChannelPaneWidthChanged,
+            onCollapsedChanged: onChannelPaneCollapsedChanged,
+            // A Material, not a ColoredBox: the lists' ListTiles paint their
+            // ink on the nearest Material, which a ColoredBox would cover.
+            child: split == null
+                ? channelSurface
+                : QuarkDisplayFeatures.scopeToSubScreen(
+                    context,
+                    split.paneSubScreen,
+                    child: channelSurface,
+                  ),
+          ),
+          Expanded(
+            child: split == null
+                ? trailingPanes
+                : QuarkDisplayFeatures.scopeToSubScreen(
+                    context,
+                    split.contentSubScreen,
+                    child: trailingPanes,
+                  ),
+          ),
         ],
       );
     }

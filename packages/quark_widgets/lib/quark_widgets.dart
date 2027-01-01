@@ -265,6 +265,7 @@ export 'src/layout/quark_choice_menu.dart';
 export 'src/layout/quark_chrome.dart';
 export 'src/layout/quark_create_fab.dart';
 export 'src/layout/quark_checkerboard.dart';
+export 'src/layout/quark_display_features.dart';
 export 'src/layout/quark_drawer.dart';
 export 'src/layout/quark_editor_layout.dart';
 export 'src/layout/quark_editor_scaffold.dart';

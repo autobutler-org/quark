@@ -6,6 +6,8 @@
 // `Expanded` inside a sliver (#1599), so every case here checks that the
 // sidebar and the content are both actually on screen, not merely that
 // nothing threw.
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -503,6 +505,52 @@ void main() {
     expect(tester.getRect(peek).height, before.height);
     await pump(peeking: false);
     expect(find.text('Albums'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide aligns the sidebar boundary and contentWidthOf to a '
+      'vertical hinge (#6047)', (tester) async {
+    const size = Size(951, 669);
+    const hinge = Rect.fromLTRB(467, 0, 484, 669);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    late double reportedContentWidth;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            displayFeatures: const [
+              DisplayFeature(
+                bounds: hinge,
+                type: DisplayFeatureType.hinge,
+                state: DisplayFeatureState.postureFlat,
+              ),
+            ],
+          ),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              reportedContentWidth = QuarkSplitView.contentWidthOf(context);
+              return buildSplitView();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final pane = tester.getRect(
+      find.byKey(const ValueKey('split_view_sidebar')),
+    );
+    final row = tester.getRect(find.text('row 0'));
+    expect(pane.right, lessThanOrEqualTo(hinge.left));
+    expect(row.left, greaterThanOrEqualTo(hinge.right));
+    expect(reportedContentWidth, size.width - hinge.right);
     expect(tester.takeException(), isNull);
   });
 }

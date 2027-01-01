@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/utils/image_viewer_config.dart';
 import 'package:quark/widgets/image_viewer/metadata_drawer.dart';
-import 'package:quark_widgets/quark_widgets.dart' show reduceMotionOf;
+import 'package:quark_widgets/quark_widgets.dart'
+    show QuarkDisplayFeatures, reduceMotionOf;
 
 /// The photo viewer at phone widths: the photo, full screen, with the
 /// metadata drawer dragged up over it only while [sidebarOpen].
@@ -25,6 +26,11 @@ class MobileBody extends StatefulWidget {
   static const _flingVelocity = 300.0;
 
   final Widget photoArea;
+
+  /// Optional action bar rendered inside the lower tabletop sub-screen when a
+  /// horizontal hinge splits the viewer.
+  final Widget? bottomBar;
+
   final bool sidebarOpen;
 
   /// Called when the drawer is dragged down to its smallest and let go.
@@ -58,6 +64,7 @@ class MobileBody extends StatefulWidget {
   const MobileBody({
     super.key,
     required this.photoArea,
+    this.bottomBar,
     required this.sidebarOpen,
     this.onDismissInfo,
     required this.drawerController,
@@ -132,59 +139,102 @@ class _MobileBodyState extends State<MobileBody>
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        widget.photoArea,
-        if (_shown)
-          AnimatedBuilder(
-            animation: _slide,
-            // Down by the drawer's own height: the sheet's box is the whole
-            // body, however little of it shows.
-            builder: (_, child) => FractionalTranslation(
-              translation: Offset(
-                0,
-                (1 - Curves.easeOutCubic.transform(_slide.value)) *
-                    (widget.drawerController.isAttached
-                        ? widget.drawerController.size
-                        : MobileBody._peekSize),
-              ),
-              child: child,
+    Widget buildSheet({bool expandedInTabletop = false}) => AnimatedBuilder(
+      animation: _slide,
+      // Down by the drawer's own height: the sheet's box is the whole
+      // body, however little of it shows.
+      builder: (_, child) => FractionalTranslation(
+        translation: Offset(
+          0,
+          (1 - Curves.easeOutCubic.transform(_slide.value)) *
+              (widget.drawerController.isAttached
+                  ? widget.drawerController.size
+                  : (expandedInTabletop ? 1.0 : MobileBody._peekSize)),
+        ),
+        child: child,
+      ),
+      child: Listener(
+        onPointerDown: (_) => _touches++,
+        onPointerUp: _onLift,
+        onPointerCancel: _onLift,
+        child: NotificationListener<DraggableScrollableNotification>(
+          onNotification: (_) {
+            _dismissAtSmallest();
+            return false;
+          },
+          child: DraggableScrollableSheet(
+            controller: widget.drawerController,
+            initialChildSize: expandedInTabletop ? 1.0 : MobileBody._peekSize,
+            minChildSize: MobileBody._minSize,
+            maxChildSize: expandedInTabletop ? 1.0 : MobileBody._maxSize,
+            snap: true,
+            snapSizes: expandedInTabletop
+                ? const [MobileBody._minSize, 1.0]
+                : MobileBody._snapSizes,
+            builder: (context, scrollController) => MetadataDrawer(
+              scrollController: scrollController,
+              name: widget.name,
+              fileSize: widget.fileSize,
+              metadata: widget.metadata,
+              loading: widget.loading,
+              onAlbumTap: widget.onAlbumTap,
+              caption: widget.caption,
+              tags: widget.tags,
+              onEditLocation: widget.onEditLocation,
+              onEditDate: widget.onEditDate,
+              onHandleDrag: _dragBy,
+              onHandleDragEnd: (velocity) => _settle(context, velocity),
             ),
-            child: Listener(
-              onPointerDown: (_) => _touches++,
-              onPointerUp: _onLift,
-              onPointerCancel: _onLift,
-              child: NotificationListener<DraggableScrollableNotification>(
-                onNotification: (_) {
-                  _dismissAtSmallest();
-                  return false;
-                },
-                child: DraggableScrollableSheet(
-                  controller: widget.drawerController,
-                  initialChildSize: MobileBody._peekSize,
-                  minChildSize: MobileBody._minSize,
-                  maxChildSize: MobileBody._maxSize,
-                  snap: true,
-                  snapSizes: MobileBody._snapSizes,
-                  builder: (context, scrollController) => MetadataDrawer(
-                    scrollController: scrollController,
-                    name: widget.name,
-                    fileSize: widget.fileSize,
-                    metadata: widget.metadata,
-                    loading: widget.loading,
-                    onAlbumTap: widget.onAlbumTap,
-                    caption: widget.caption,
-                    tags: widget.tags,
-                    onEditLocation: widget.onEditLocation,
-                    onEditDate: widget.onEditDate,
-                    onHandleDrag: _dragBy,
-                    onHandleDragEnd: (velocity) => _settle(context, velocity),
+          ),
+        ),
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final tabletop = QuarkDisplayFeatures.of(context).tabletopSplitFor(
+          bodyHeight: constraints.maxHeight,
+          bottomInset: MediaQuery.viewInsetsOf(context).bottom,
+        );
+        if (tabletop != null &&
+            tabletop.topHeight > 0 &&
+            tabletop.bottomHeight > 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: tabletop.topHeight,
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  tabletop.topSubScreen,
+                  child: widget.photoArea,
+                ),
+              ),
+              SizedBox(height: tabletop.seamHeight),
+              Expanded(
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  tabletop.bottomSubScreen,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ?widget.bottomBar,
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            if (_shown) buildSheet(expandedInTabletop: true),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-            ),
-          ),
-      ],
+            ],
+          );
+        }
+        return Stack(children: [widget.photoArea, if (_shown) buildSheet()]);
+      },
     );
   }
 

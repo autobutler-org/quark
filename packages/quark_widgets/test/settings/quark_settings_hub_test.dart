@@ -1,5 +1,7 @@
 // The settings list you drill into: a list on a phone, a sidebar when wide,
 // with count badges, a summary header, and search by setting name.
+import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -313,5 +315,44 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('settings_hub_back')));
     expect(backs, 1);
+  });
+
+  testWidgets('wide aligns the settings list boundary to a vertical hinge '
+      '(#6047)', (tester) async {
+    const size = Size(951, 669);
+    const hinge = Rect.fromLTRB(467, 0, 484, 669);
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: QuarkTheme.dark(themeColor: QuarkThemeColor.classic),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            displayFeatures: const [
+              DisplayFeature(
+                bounds: hinge,
+                type: DisplayFeatureType.hinge,
+                state: DisplayFeatureState.postureFlat,
+              ),
+            ],
+          ),
+          child: child!,
+        ),
+        home: Scaffold(body: _hub(selectedId: 'account')),
+      ),
+    );
+    await tester.pump();
+
+    final rowRect = tester.getRect(
+      find.byKey(const ValueKey('settings_hub_row_account')),
+    );
+    final contentRect = tester.getRect(
+      find.byKey(const ValueKey('settings_hub_content_account')),
+    );
+    expect(rowRect.right, lessThanOrEqualTo(hinge.left));
+    expect(contentRect.left, greaterThanOrEqualTo(hinge.right));
+    expect(tester.takeException(), isNull);
   });
 }
