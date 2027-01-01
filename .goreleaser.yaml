@@ -61,6 +61,9 @@ release:
   github:
     owner: autobutler-org
     name: quark
+  # Releases are created with `gh release create` so curated notes above
+  # "## What's Changed" exist before store jobs run store-release-notes.bash.
+  mode: keep-existing
   footer: >-
 
     ---

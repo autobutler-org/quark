@@ -10,16 +10,37 @@ Quark releases are distributed via three sources during migration:
   (`quarkrelease.blob.core.windows.net/releases/quark/<version>/`)
 - **GitHub Releases** — secondary source; also used for manual downloads
 
-Releases are created automatically by the `.goreleaser.yaml` CI pipeline on tag push.
+Releases are built and published by the `.goreleaser.yaml` CI pipeline when a `vX.Y.Z` tag is created.
 
 ## Releasing
 
+Create the GitHub Release with `gh release create` targeting `main`:
+
 ```bash
-git tag v0.X.Y
-git push origin v0.X.Y
+gh release create v0.X.Y \
+  --repo autobutler-org/quark \
+  --target main \
+  --title v0.X.Y \
+  --notes "$(cat /tmp/release-notes.md)" \
+  --generate-notes \
+  --fail-on-no-commits
 ```
 
-GoReleaser handles building, packaging, and uploading to DigitalOcean Spaces, Azure, and GitHub.
+`gh release create` creates the `v0.X.Y` tag on GitHub automatically, which triggers
+[`.github/workflows/release.yml`](../.github/workflows/release.yml). Putting user-facing
+notes above `## What's Changed` up front ensures `release-android.yml` and `release-ios.yml`
+pick them up via [`scripts/store-release-notes.bash`](../scripts/store-release-notes.bash),
+and `release.mode: keep-existing` in [`.goreleaser.yaml`](../.goreleaser.yaml) keeps
+GoReleaser from overwriting them while it uploads binaries, checksums, and mirror artifacts
+to DigitalOcean Spaces, Azure, and GitHub. (Do not pass `--draft`, which skips tag creation
+until the release is published; pushing a `v0.X.Y` tag directly also triggers the workflow.)
+
+Preview the plain-text store notes before creating the release:
+
+```bash
+./scripts/store-release-notes.bash --tag v0.X.Y --max-chars 500 --body-file /tmp/release-notes.md
+./scripts/store-release-notes.bash --tag v0.X.Y --max-chars 4000 --body-file /tmp/release-notes.md
+```
 
 The `nix-package` job then attaches `quark-nix.tar.gz`, a small flake that installs that release with Nix
 ([`nix/release/flake.nix`](../nix/release/flake.nix)) and carries the `services.quark` NixOS module
