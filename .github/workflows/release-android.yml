@@ -59,6 +59,20 @@ on:
         required: true
       GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:
         required: true
+      FDROID_REPO_KEYSTORE_BASE64:
+        required: false
+      FDROID_REPO_KEYSTORE_PASSWORD:
+        required: false
+      FDROID_REPO_KEY_ALIAS:
+        required: false
+      FDROID_REPO_KEY_PASSWORD:
+        required: false
+      SPACES_ACCESS_KEY_ID:
+        required: false
+      SPACES_SECRET_ACCESS_KEY:
+        required: false
+      AZURE_STORAGE_SAS_TOKEN:
+        required: false
 
 defaults:
   run:
@@ -246,6 +260,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+    outputs:
+      version: ${{ needs.release-android.outputs.version }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -287,3 +303,47 @@ jobs:
             build/android-play-release/quark-android-universal.apk.sha256 \
             build/android-play-release/SHA256SUMS \
             --clobber
+
+  # Builds, signs, and publishes the static self-hosted F-Droid repository
+  # (https://quark.releases.autobutler.org/fdroid/repo) serving the Play-signed universal APK
+  # so F-Droid, Droid-ify, and Neo Store installs share one signing lineage with Google Play and
+  # Obtainium (#6053). Gated on repository variable FDROID_REPO_ENABLED == 'true' so tagged
+  # releases succeed before and after a maintainer configures the F-Droid repository keystore.
+  publish-fdroid-repo:
+    needs: attach-android-apk
+    if: ${{ inputs.upload && inputs.release_tag != '' && vars.FDROID_REPO_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Remove Microsoft's apt feed
+        uses: ./.github/actions/remove-microsoft-apt-feed
+
+      - name: Install fdroidserver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fdroidserver
+
+      - name: Download Play-signed APK artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-play-universal-apk
+          path: build/android-play-release
+
+      - name: Build and publish F-Droid repository
+        env:
+          RESOLVED_VERSION: ${{ needs.attach-android-apk.outputs.version }}
+          FDROID_REPO_KEYSTORE_BASE64: ${{ secrets.FDROID_REPO_KEYSTORE_BASE64 }}
+          FDROID_REPO_KEYSTORE_PASSWORD: ${{ secrets.FDROID_REPO_KEYSTORE_PASSWORD }}
+          FDROID_REPO_KEY_ALIAS: ${{ secrets.FDROID_REPO_KEY_ALIAS }}
+          FDROID_REPO_KEY_PASSWORD: ${{ secrets.FDROID_REPO_KEY_PASSWORD }}
+          SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+          SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+          AZURE_STORAGE_SAS_TOKEN: ${{ secrets.AZURE_STORAGE_SAS_TOKEN }}
+        run: |
+          make publish/frontend/android/fdroid \
+            BUILD_NAME="${RESOLVED_VERSION}"

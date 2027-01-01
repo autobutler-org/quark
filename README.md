@@ -25,7 +25,7 @@ It includes files, photos, videos, music, books, calendar, household chat (end-t
 - **PostgreSQL** — database
 - **OpenTelemetry** — observability
 
-## Android (Obtainium & direct APK)
+## Android (Obtainium, F-Droid & direct APK)
 
 Quark's Android app ships with zero Firebase or Google Play Services dependencies and can be installed and auto-updated without Google Play.
 
@@ -44,6 +44,15 @@ Quark's Android app ships with zero Firebase or Google Play Services dependencie
 4. Tap **Add** and install.
 
 Each GitHub Release attaches the universal APK generated and signed by Google Play App Signing, so Obtainium and Google Play installs share a single signing lineage and can upgrade across channels without reinstalling.
+
+### Self-hosted F-Droid repository
+
+If you use [F-Droid](https://f-droid.org/), Droid-ify, or Neo Store, add Quark's self-hosted F-Droid repository:
+
+- **Repository URL:** `https://quark.releases.autobutler.org/fdroid/repo`
+- **Deep link (with repository signing fingerprint):** `fdroidrepos://quark.releases.autobutler.org/fdroid/repo?fingerprint=<REPO_CERT_SHA256>`
+
+In your F-Droid client, open **Settings → Repositories → +**, paste the repository URL (including `?fingerprint=...` when verifying the pinned repository key), and refresh. Unlike official F-Droid's source-built third signing lineage, this repository serves Quark's Google Play-signed universal APK so installs can cross-upgrade cleanly with Obtainium and Google Play.
 
 ### Direct APK download & verification
 

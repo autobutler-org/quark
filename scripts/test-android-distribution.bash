@@ -1,13 +1,14 @@
 #! /usr/bin/env bash
 
-# Automated tests for Android direct-distribution scripts (#1602):
+# Automated tests for Android direct-distribution scripts (#1602, #6053):
 #   - scripts/android-play-auth.bash (via android-download-play-apk.bash)
 #   - scripts/android-download-play-apk.bash (polling, download, cert check, checksum)
+#   - scripts/android-publish-fdroid-repo.bash (hermetic stub-fdroid repo build, signing, upload order)
 #   - scripts/check-android-foss.bash (real repo + synthetic positive/negative fixtures)
 #
 # Uses a local Python mock Play Developer API + OAuth2 token server and real
 # keytool/jarsigner-signed ZIP fixtures, so nothing touches the network.
-# cspell:words bundletool digestalg genrsa gson jarsigner Lcom libpairipcore licensecheck noprompt pairip rawfile removeprefix rfile sigalg testpass urllib urlparse urlsafe wfile writestr
+# cspell:words bundletool DEVNULL digestalg fdroid fdroidrepos fdroidserver genrsa getcwd getsize gson hashlib hexdigest IMODE isdigit isfile jarsigner keydname keystorepass Lcom libpairipcore licensecheck listdir noprompt pairip PKCS rawfile removeprefix repo_keyalias rfile sigalg storetype testpass urllib urlparse urlsafe wfile writestr
 
 set -euo pipefail
 
@@ -15,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 DOWNLOAD_SCRIPT="${REPO_ROOT}/scripts/android-download-play-apk.bash"
 PUBLISH_SCRIPT="${REPO_ROOT}/scripts/android-publish.bash"
+FDROID_SCRIPT="${REPO_ROOT}/scripts/android-publish-fdroid-repo.bash"
 FOSS_SCRIPT="${REPO_ROOT}/scripts/check-android-foss.bash"
 
 for cmd in openssl curl jq python3 keytool jarsigner; do
@@ -832,6 +834,416 @@ if "${FOSS_SCRIPT}" "${FIXTURE}" >/dev/null 2>"${WORK_DIR}/t14.err"; then
     fail "check-android-foss google-services.json" "expected failure on google-services.json"
 else
     pass "check-android-foss rejects android/app/google-services.json"
+fi
+
+# Hermetic stub `fdroid`, `aws`, and `az` executables for F-Droid repository tests (#6053).
+FDROID_STUB_BIN="${WORK_DIR}/fdroid-stub-bin"
+mkdir -p "${FDROID_STUB_BIN}"
+
+cat > "${FDROID_STUB_BIN}/fdroid" <<'STUB'
+#! /usr/bin/env python3
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import sys
+import zipfile
+
+if len(sys.argv) < 2 or sys.argv[1] != "update":
+    sys.stderr.write(f"stub fdroid: expected 'update', got {sys.argv[1:]}\n")
+    sys.exit(2)
+
+cwd = os.getcwd()
+config_path = os.path.join(cwd, "config.yml")
+if not os.path.isfile(config_path):
+    sys.stderr.write("stub fdroid: missing config.yml\n")
+    sys.exit(1)
+
+mode = stat.S_IMODE(os.stat(config_path).st_mode)
+if mode != 0o600:
+    sys.stderr.write(f"stub fdroid: config.yml permissions must be 0600, got {oct(mode)}\n")
+    sys.exit(1)
+
+cfg = {}
+with open(config_path, encoding="utf-8") as fh:
+    for raw in fh:
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        v = v.strip()
+        if v.startswith('"'):
+            cfg[k.strip()] = json.loads(v)
+        elif v.isdigit():
+            cfg[k.strip()] = int(v)
+        else:
+            cfg[k.strip()] = v
+
+for req in (
+    "repo_url",
+    "repo_name",
+    "repo_icon",
+    "repo_description",
+    "keystore",
+    "repo_keyalias",
+    "keystorepass",
+    "keypass",
+):
+    if not cfg.get(req):
+        sys.stderr.write(f"stub fdroid: missing '{req}' in config.yml\n")
+        sys.exit(1)
+
+meta_path = os.path.join(cwd, "metadata", "org.autobutler.quark.yml")
+if not os.path.isfile(meta_path):
+    sys.stderr.write("stub fdroid: missing metadata/org.autobutler.quark.yml\n")
+    sys.exit(1)
+meta_text = open(meta_path, encoding="utf-8").read()
+for token in ("License: MIT-0", "Name: Quark", "Summary:", "Description:"):
+    if token not in meta_text:
+        sys.stderr.write(f"stub fdroid: metadata missing '{token}'\n")
+        sys.exit(1)
+
+for line in meta_text.splitlines():
+    if line.startswith("Summary:"):
+        summary = line.split(":", 1)[1].strip()
+        if not summary or len(summary) > 80:
+            sys.stderr.write(f"stub fdroid: invalid Summary length ({len(summary)})\n")
+            sys.exit(1)
+
+app_icon = os.path.join(cwd, "metadata", "org.autobutler.quark", "en-US", "images", "icon.png")
+repo_icon = os.path.join(cwd, "repo", "icons", str(cfg["repo_icon"]))
+for icon_path in (app_icon, repo_icon):
+    if not os.path.isfile(icon_path) or os.path.getsize(icon_path) == 0:
+        sys.stderr.write(f"stub fdroid: missing or empty icon {icon_path}\n")
+        sys.exit(1)
+
+repo_dir = os.path.join(cwd, "repo")
+apks = sorted(f for f in os.listdir(repo_dir) if f.endswith(".apk"))
+if not apks:
+    sys.stderr.write("stub fdroid: no APKs in repo/\n")
+    sys.exit(1)
+
+packages_v1 = []
+versions_v2 = {}
+for apk_name in apks:
+    apk_full = os.path.join(repo_dir, apk_name)
+    apk_bytes = open(apk_full, "rb").read()
+    apk_sha = hashlib.sha256(apk_bytes).hexdigest()
+    packages_v1.append({
+        "apkName": apk_name,
+        "hash": apk_sha,
+        "hashType": "sha256",
+        "packageName": "org.autobutler.quark",
+        "size": len(apk_bytes),
+    })
+    versions_v2[apk_sha] = {
+        "file": {"name": f"/{apk_name}", "sha256": apk_sha, "size": len(apk_bytes)},
+    }
+
+index_v1_json = json.dumps({
+    "repo": {
+        "name": cfg["repo_name"],
+        "address": cfg["repo_url"],
+        "icon": cfg["repo_icon"],
+        "description": cfg["repo_description"],
+    },
+    "apps": [{
+        "packageName": "org.autobutler.quark",
+        "name": "Quark",
+        "license": "MIT-0",
+    }],
+    "packages": {"org.autobutler.quark": packages_v1},
+}, indent=2)
+
+index_v2_bytes = json.dumps({
+    "repo": {
+        "name": {"en-US": cfg["repo_name"]},
+        "address": cfg["repo_url"],
+        "description": {"en-US": cfg["repo_description"]},
+        "icon": {"en-US": {"name": f"/icons/{cfg['repo_icon']}"}},
+    },
+    "packages": {
+        "org.autobutler.quark": {
+            "metadata": {
+                "name": {"en-US": "Quark"},
+                "license": "MIT-0",
+            },
+            "versions": versions_v2,
+        },
+    },
+}, indent=2).encode("utf-8")
+
+index_v2_path = os.path.join(repo_dir, "index-v2.json")
+with open(index_v2_path, "wb") as fh:
+    fh.write(index_v2_bytes)
+
+entry_json = json.dumps({
+    "timestamp": 1700000000000,
+    "version": 20002,
+    "index": {
+        "name": "/index-v2.json",
+        "sha256": hashlib.sha256(index_v2_bytes).hexdigest(),
+        "size": len(index_v2_bytes),
+        "numPackages": 1,
+    },
+}, indent=2)
+
+def write_and_sign_jar(jar_path: str, member_name: str, content: str) -> None:
+    with zipfile.ZipFile(jar_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(member_name, content)
+    subprocess.run([
+        "jarsigner",
+        "-keystore", str(cfg["keystore"]),
+        "-storepass", str(cfg["keystorepass"]),
+        "-keypass", str(cfg["keypass"]),
+        "-sigalg", "SHA256withRSA",
+        "-digestalg", "SHA-256",
+        jar_path,
+        str(cfg["repo_keyalias"]),
+    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+write_and_sign_jar(os.path.join(repo_dir, "index-v1.jar"), "index-v1.json", index_v1_json)
+write_and_sign_jar(os.path.join(repo_dir, "entry.jar"), "entry.json", entry_json)
+STUB
+chmod +x "${FDROID_STUB_BIN}/fdroid"
+
+cat > "${FDROID_STUB_BIN}/aws" <<'STUB'
+#! /usr/bin/env bash
+set -euo pipefail
+echo "aws $*" >> "${FDROID_TEST_UPLOAD_LOG}"
+STUB
+chmod +x "${FDROID_STUB_BIN}/aws"
+
+cat > "${FDROID_STUB_BIN}/az" <<'STUB'
+#! /usr/bin/env bash
+set -euo pipefail
+# Record arguments while redacting the SAS token value if any test inspects stdout,
+# and list the files present in --source at the time upload-batch is invoked.
+src=""
+dest_path=""
+prev=""
+for arg in "$@"; do
+    if [[ "${prev}" == "--source" ]]; then src="${arg}"; fi
+    if [[ "${prev}" == "--destination-path" ]]; then dest_path="${arg}"; fi
+    prev="${arg}"
+done
+files=""
+if [[ -n "${src}" && -d "${src}" ]]; then
+    files="$(cd "${src}" && find . -type f | sed 's#^\./##' | sort | paste -sd ',' -)"
+fi
+echo "az dest=${dest_path} files=${files}" >> "${FDROID_TEST_UPLOAD_LOG}"
+STUB
+chmod +x "${FDROID_STUB_BIN}/az"
+
+# Test 15: android-publish-fdroid-repo.bash --local-only with ephemeral keystore.
+FDROID_OUT1="${WORK_DIR}/fdroid-out1"
+if PATH="${FDROID_STUB_BIN}:${PATH}" \
+   "${FDROID_SCRIPT}" \
+       --apk "${OUT1}/quark-v0.36.0-universal.apk" \
+       --version 0.36.0 \
+       --out-dir "${FDROID_OUT1}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --local-only >"${WORK_DIR}/t15.out" 2>"${WORK_DIR}/t15.err"; then
+    jar_fp="$(keytool -printcert -jarfile "${FDROID_OUT1}/repo/index-v1.jar" 2>/dev/null \
+        | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+    if [[ -f "${FDROID_OUT1}/repo/index-v1.jar" \
+       && -f "${FDROID_OUT1}/repo/entry.jar" \
+       && -f "${FDROID_OUT1}/repo/index-v2.json" \
+       && -f "${FDROID_OUT1}/metadata/org.autobutler.quark.yml" \
+       && -n "${jar_fp}" ]] \
+       && cmp -s "${OUT1}/quark-v0.36.0-universal.apk" "${FDROID_OUT1}/repo/quark-v0.36.0-universal.apk" \
+       && cmp -s "${REPO_ROOT}/assets/quark.png" "${FDROID_OUT1}/repo/icons/icon.png" \
+       && cmp -s "${REPO_ROOT}/assets/quark.png" "${FDROID_OUT1}/metadata/org.autobutler.quark/en-US/images/icon.png" \
+       && ! grep -qE 'keystorepass|keypass' "${FDROID_OUT1}/config.yml" \
+       && grep -q "fdroidrepos://quark.releases.autobutler.org/fdroid/repo?fingerprint=${jar_fp}" "${WORK_DIR}/t15.out" "${WORK_DIR}/t15.err"; then
+        pass "android-publish-fdroid-repo --local-only builds & signs index with ephemeral keystore and preserves Play APK"
+    else
+        fail "fdroid --local-only ephemeral" "missing outputs, scrubbed config, or fingerprint; jar_fp=${jar_fp}, stderr=$(cat "${WORK_DIR}/t15.err")"
+    fi
+else
+    fail "fdroid --local-only ephemeral" "$(cat "${WORK_DIR}/t15.err" 2>/dev/null || echo 'script failed')"
+fi
+
+# Test 16: android-publish-fdroid-repo.bash --local-only with provided PKCS12 keystore.
+keytool -genkeypair -noprompt \
+    -storetype PKCS12 \
+    -keystore "${WORK_DIR}/fdroid-repo.p12" \
+    -storepass repopass -keypass repopass \
+    -alias quark-fdroid-repo -keyalg RSA -keysize 2048 -validity 365 \
+    -dname "CN=Quark F-Droid Repo Test, O=Autobutler, C=US" >/dev/null 2>&1
+REPO_KS_B64="$(base64 < "${WORK_DIR}/fdroid-repo.p12" | tr -d '\n\r ')"
+REPO_FP_RAW="$(keytool -list -v -keystore "${WORK_DIR}/fdroid-repo.p12" -storepass repopass -alias quark-fdroid-repo 2>/dev/null \
+    | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+
+FDROID_OUT2="${WORK_DIR}/fdroid-out2"
+if PATH="${FDROID_STUB_BIN}:${PATH}" \
+   FDROID_REPO_KEYSTORE_BASE64="${REPO_KS_B64}" \
+   FDROID_REPO_KEYSTORE_PASSWORD="repopass" \
+   FDROID_REPO_KEY_ALIAS="quark-fdroid-repo" \
+   FDROID_REPO_KEY_PASSWORD="repopass" \
+   "${FDROID_SCRIPT}" \
+       --apk-dir "${OUT1}" \
+       --version v0.36.0 \
+       --out-dir "${FDROID_OUT2}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --local-only >"${WORK_DIR}/t16.out" 2>"${WORK_DIR}/t16.err"; then
+    jar2_fp="$(keytool -printcert -jarfile "${FDROID_OUT2}/repo/index-v1.jar" 2>/dev/null \
+        | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1 | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+    apk2_fp="$(keytool -printcert -jarfile "${FDROID_OUT2}/repo/quark-v0.36.0-universal.apk" 2>/dev/null \
+        | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1)"
+    if [[ "${jar2_fp}" == "${REPO_FP_RAW}" && "${apk2_fp}" == "${GOOD_FP}" ]]; then
+        pass "android-publish-fdroid-repo --local-only signs index with provided keystore while APK keeps Play cert"
+    else
+        fail "fdroid --local-only provided keystore" "expected jar=${REPO_FP_RAW} apk=${GOOD_FP}, got jar=${jar2_fp} apk=${apk2_fp}"
+    fi
+else
+    fail "fdroid --local-only provided keystore" "$(cat "${WORK_DIR}/t16.err" 2>/dev/null || echo 'script failed')"
+fi
+
+# Test 17: Missing APK fails cleanly before running fdroid.
+mkdir -p "${WORK_DIR}/empty-apks"
+FDROID_OUT3="${WORK_DIR}/fdroid-out3"
+if PATH="${FDROID_STUB_BIN}:${PATH}" \
+   "${FDROID_SCRIPT}" \
+       --apk-dir "${WORK_DIR}/empty-apks" \
+       --version 0.36.0 \
+       --out-dir "${FDROID_OUT3}" \
+       --local-only >/dev/null 2>"${WORK_DIR}/t17.err"; then
+    fail "fdroid missing APK" "expected failure when Play-signed APK is missing"
+else
+    if grep -q "no Play-signed universal APK found" "${WORK_DIR}/t17.err" \
+       && [[ ! -e "${FDROID_OUT3}/repo/index-v1.jar" ]]; then
+        pass "android-publish-fdroid-repo fails cleanly when Play-signed APK is missing"
+    else
+        fail "fdroid missing APK" "unexpected stderr or index written: $(cat "${WORK_DIR}/t17.err")"
+    fi
+fi
+
+# Test 18: Upload-key / mismatched-certificate APK is rejected before indexing.
+FDROID_OUT4="${WORK_DIR}/fdroid-out4"
+if PATH="${FDROID_STUB_BIN}:${PATH}" \
+   "${FDROID_SCRIPT}" \
+       --apk "${WORK_DIR}/wrong.apk" \
+       --version 0.36.0 \
+       --out-dir "${FDROID_OUT4}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --local-only >/dev/null 2>"${WORK_DIR}/t18.err"; then
+    fail "fdroid wrong APK cert" "expected failure on mismatched APK certificate"
+else
+    if grep -q "does not match expected Play deployment certificate" "${WORK_DIR}/t18.err" \
+       && [[ ! -e "${FDROID_OUT4}/repo/index-v1.jar" ]]; then
+        pass "android-publish-fdroid-repo rejects upload-key / mismatched APK before building index"
+    else
+        fail "fdroid wrong APK cert" "unexpected stderr: $(cat "${WORK_DIR}/t18.err")"
+    fi
+fi
+
+# Test 19: Non-local publish uploads APKs/icons before index-v2.json and index-v1.jar / entry.jar (Spaces + Azure).
+UPLOAD_LOG="${WORK_DIR}/fdroid-uploads.log"
+: > "${UPLOAD_LOG}"
+FDROID_OUT5="${WORK_DIR}/fdroid-out5"
+if PATH="${FDROID_STUB_BIN}:${PATH}" \
+   FDROID_TEST_UPLOAD_LOG="${UPLOAD_LOG}" \
+   FDROID_REPO_KEYSTORE_BASE64="${REPO_KS_B64}" \
+   FDROID_REPO_KEYSTORE_PASSWORD="repopass" \
+   FDROID_REPO_KEY_ALIAS="quark-fdroid-repo" \
+   FDROID_REPO_KEY_PASSWORD="repopass" \
+   SPACES_ACCESS_KEY_ID="spaces-key" \
+   SPACES_SECRET_ACCESS_KEY="spaces-secret" \
+   AZURE_STORAGE_SAS_TOKEN="sv=2022-11-02&sig=stub" \
+   "${FDROID_SCRIPT}" \
+       --apk "${OUT1}/quark-v0.36.0-universal.apk" \
+       --version 0.36.0 \
+       --out-dir "${FDROID_OUT5}" \
+       --expected-cert-sha256 "${GOOD_FP}" >/dev/null 2>"${WORK_DIR}/t19.err"; then
+    if python3 - "${UPLOAD_LOG}" <<'PY'
+import sys
+
+lines = [ln.strip() for ln in open(sys.argv[1], encoding="utf-8") if ln.strip()]
+aws_lines = [ln for ln in lines if ln.startswith("aws ")]
+az_lines = [ln for ln in lines if ln.startswith("az ")]
+
+assert aws_lines, f"no aws calls logged: {lines}"
+assert not any("--delete" in ln for ln in aws_lines), f"unexpected --delete in aws calls: {aws_lines}"
+aws_assets = next((i for i, ln in enumerate(aws_lines) if "s3 sync" in ln and "s3://autobutler-quark-releases/fdroid/repo/" in ln), -1)
+aws_v2 = next((i for i, ln in enumerate(aws_lines) if ln.endswith("/index-v2.json") or "/index-v2.json " in ln), -1)
+aws_v1 = next((i for i, ln in enumerate(aws_lines) if ln.endswith("/index-v1.jar") or "/index-v1.jar " in ln), -1)
+aws_entry = next((i for i, ln in enumerate(aws_lines) if ln.endswith("/entry.jar") or "/entry.jar " in ln), -1)
+assert 0 <= aws_assets < aws_v2 < aws_v1, f"aws ordering wrong: {aws_lines}"
+assert aws_v2 < aws_entry, f"aws entry.jar uploaded before index-v2.json: {aws_lines}"
+
+assert len(az_lines) == 3, f"expected 3 staged az upload-batch calls (assets, index data, signed jars), got: {az_lines}"
+assert all("dest=fdroid/repo " in ln for ln in az_lines), f"unexpected az dest: {az_lines}"
+assert "icons/icon.png" in az_lines[0] and "quark-v0.36.0-universal.apk" in az_lines[0], f"missing assets in phase 1: {az_lines[0]}"
+assert "index" not in az_lines[0] and "entry" not in az_lines[0], f"index leaked into phase 1: {az_lines[0]}"
+assert "index-v2.json" in az_lines[1] and ".jar" not in az_lines[1], f"unexpected phase 2a: {az_lines[1]}"
+assert "entry.jar" in az_lines[2] and "index-v1.jar" in az_lines[2], f"unexpected phase 2b: {az_lines[2]}"
+PY
+    then
+        pass "android-publish-fdroid-repo uploads APKs/icons before index-v2.json and signed JAR indexes to Spaces and Azure"
+    else
+        fail "fdroid upload order" "unexpected upload log: $(cat "${UPLOAD_LOG}")"
+    fi
+else
+    fail "fdroid upload order" "$(cat "${WORK_DIR}/t19.err" 2>/dev/null || echo 'script failed')"
+fi
+
+# Test 20: Workflow YAML and documentation assertions for self-hosted F-Droid repository (#6053).
+if python3 - "${REPO_ROOT}/.github/workflows/release-android.yml" "${REPO_ROOT}/.github/workflows/release.yml" "${REPO_ROOT}/README.md" "${REPO_ROOT}/docs/android-release.md" <<'PY'
+import re
+import sys
+
+rel_android_path, rel_path, readme_path, doc_path = sys.argv[1:5]
+rel_android = open(rel_android_path, encoding="utf-8").read()
+rel = open(rel_path, encoding="utf-8").read()
+readme = open(readme_path, encoding="utf-8").read()
+doc = open(doc_path, encoding="utf-8").read()
+
+m_job = re.search(r"(?ms)^  publish-fdroid-repo:\n(.*?)(?=^  [a-zA-Z0-9_-]+:|\Z)", rel_android)
+assert m_job, "missing publish-fdroid-repo job in release-android.yml"
+job_block = m_job.group(1)
+assert re.search(r"^\s*needs:\s*attach-android-apk\s*$", job_block, re.M), "publish-fdroid-repo must need attach-android-apk"
+assert "inputs.upload && inputs.release_tag != '' && vars.FDROID_REPO_ENABLED == 'true'" in job_block, "missing FDROID_REPO_ENABLED guard"
+assert "runs-on: ubuntu-latest" in job_block, "publish-fdroid-repo must run on ubuntu-latest"
+assert "fdroidserver" in job_block, "publish-fdroid-repo must install fdroidserver"
+assert "name: android-play-universal-apk" in job_block, "publish-fdroid-repo must download android-play-universal-apk"
+assert "make publish/frontend/android/fdroid" in job_block, "publish-fdroid-repo must run make publish/frontend/android/fdroid"
+
+m_secrets = re.search(r"(?ms)^    secrets:\n(.*?)(?=^defaults:|^jobs:)", rel_android)
+assert m_secrets, "missing workflow_call.secrets block"
+secrets_block = m_secrets.group(1)
+for opt_secret in (
+    "FDROID_REPO_KEYSTORE_BASE64",
+    "FDROID_REPO_KEYSTORE_PASSWORD",
+    "FDROID_REPO_KEY_ALIAS",
+    "FDROID_REPO_KEY_PASSWORD",
+    "SPACES_ACCESS_KEY_ID",
+    "SPACES_SECRET_ACCESS_KEY",
+    "AZURE_STORAGE_SAS_TOKEN",
+):
+    assert re.search(rf"^\s*{opt_secret}:\s*\n\s*required:\s*false\s*$", secrets_block, re.M), f"{opt_secret} must be optional (required: false)"
+
+m_caller = re.search(r"(?ms)^  release-android:\n(.*?)(?=^  [a-zA-Z0-9_-]+:|\Z)", rel)
+assert m_caller and "secrets: inherit" in m_caller.group(1), "release.yml release-android job must pass secrets: inherit"
+
+for name, content in (("README.md", readme), ("docs/android-release.md", doc)):
+    assert "https://quark.releases.autobutler.org/fdroid/repo" in content, f"{name} missing F-Droid repo HTTPS URL"
+    assert "fdroidrepos://quark.releases.autobutler.org/fdroid/repo?fingerprint=" in content, f"{name} missing fdroidrepos:// fingerprint link"
+
+for token in (
+    "FDROID_REPO_KEYSTORE_BASE64",
+    "FDROID_REPO_KEYSTORE_PASSWORD",
+    "FDROID_REPO_KEY_ALIAS",
+    "FDROID_REPO_KEY_PASSWORD",
+    "FDROID_REPO_ENABLED",
+):
+    assert token in doc, f"docs/android-release.md missing {token}"
+PY
+then
+    pass "release-android.yml, release.yml, README.md, and docs/android-release.md wire F-Droid repo publishing"
+else
+    fail "F-Droid workflow/docs assertions" "missing workflow guard, optional secrets, or F-Droid repo documentation"
 fi
 
 if [[ "${failures}" -ne 0 ]]; then
