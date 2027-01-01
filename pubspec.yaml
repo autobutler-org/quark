@@ -57,7 +57,7 @@ dependencies:
   # NetworkManager, UPower and logind on Linux, for folder backup to wait on a
   # metered network or a low battery (#5575). Already in the resolution
   # through file_picker and others.
-  dbus: ^0.7.15
+  dbus: ^0.8.0
   web: ^1.1.1
   photo_manager: ^3.12.0
   desktop_drop: ^0.9.0
@@ -111,7 +111,7 @@ dependencies:
   # is built with --dart-define=PROBE_AGENT=true; see lib/probe_bootstrap*.dart
   # and `make test/probe`. Kept as a regular dependency so lib/ can import it;
   # the dart-define + tree-shaking keep it inactive in normal/release builds.
-  flutter_probe_agent: ^0.35.0
+  flutter_probe_agent: ^0.36.0
   sodium: ^4.1.1+1
   # The in-app PDF viewer (#1184), built on PDFium. Its web WASM ships in the
   # app bundle, so the viewer works with no internet connection.
