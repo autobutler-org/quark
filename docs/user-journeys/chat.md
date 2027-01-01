@@ -2797,7 +2797,8 @@ server's rules allow UDP 41911, and the Quark uses that port for voice.
 - Without remote access, at a public web address, voice needs the port open or forwarded
   ([Voice rooms at a public web address](../container.md#voice-rooms-at-a-public-web-address)).
 - Another app using UDP 41911 on the same device gets a message saying to close it.
-- In a browser away from home, voice works only on a computer connected with the Tailscale app. The error says so.
+- In a browser that can't reach voice away from home, the error points to the Quark app without naming a networking
+  vendor; on a local address it gives the same network advice as the apps.
 
 ---
 

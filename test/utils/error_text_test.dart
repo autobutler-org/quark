@@ -675,20 +675,127 @@ void main() {
     );
   });
 
-  test('a voice room out of reach says what works in a browser', () {
-    expect(
-      Errors.voiceRoomJoin(const ChatRoomUnreachable()),
-      Errors.voiceRoomUnreachable(isBrowser: false),
-    );
-    expect(
-      Errors.voiceRoomUnreachable(isBrowser: false),
-      isNot(contains('Tailscale')),
-    );
-    expect(
-      Errors.voiceRoomUnreachable(isBrowser: true),
-      allOf(contains('a browser only'), contains('Tailscale app')),
-    );
-  });
+  test(
+    'a voice room out of reach fits home or away without naming a vendor (#5984)',
+    () {
+      const homeAdvice =
+          "Can't reach voice on this Quark. Try again in a moment. If it "
+          'keeps happening, ask an admin to check that the network lets the '
+          "Quark's voice port through.";
+
+      for (final isBrowser in [false, true]) {
+        for (final atHome in [false, true]) {
+          final copy = Errors.voiceRoomUnreachable(
+            isBrowser: isBrowser,
+            atHome: atHome,
+          );
+          final lower = copy.toLowerCase();
+          for (final forbidden in const [
+            'tailscale',
+            'headscale',
+            'wireguard',
+            'tailnet',
+            'tsnet',
+          ]) {
+            expect(
+              lower,
+              isNot(contains(forbidden)),
+              reason: '"$copy" must not name "$forbidden"',
+            );
+          }
+        }
+      }
+
+      // Apps (home or away) and browsers at home get the at-home advice,
+      // without away-from-home copy.
+      expect(
+        Errors.voiceRoomUnreachable(isBrowser: false, atHome: true),
+        homeAdvice,
+      );
+      expect(
+        Errors.voiceRoomUnreachable(isBrowser: false, atHome: false),
+        homeAdvice,
+      );
+      expect(
+        Errors.voiceRoomUnreachable(isBrowser: true, atHome: true),
+        homeAdvice,
+      );
+      expect(homeAdvice.toLowerCase(), isNot(contains('away from home')));
+      expect(homeAdvice, isNot(contains('Quark app')));
+
+      // Only a browser away from home gets away-from-home advice pointing to
+      // the Quark app.
+      final browserAway = Errors.voiceRoomUnreachable(
+        isBrowser: true,
+        atHome: false,
+      );
+      expect(
+        browserAway,
+        allOf(
+          startsWith("Can't reach voice on this Quark."),
+          contains('away from home'),
+          contains('Quark app'),
+        ),
+      );
+
+      for (final localHost in const [
+        'quark.local',
+        'quark.home.local',
+        'butler.lan',
+        'butler.home.arpa',
+        'quark',
+        'localhost',
+        'quark.localhost',
+        '192.168.1.20',
+        '10.0.0.5',
+        '172.16.0.1',
+        '127.0.0.1',
+        '::1',
+        'fe80::1',
+        'fd00::1',
+      ]) {
+        expect(
+          Errors.voiceRoomJoin(
+            const ChatRoomUnreachable(),
+            isBrowser: true,
+            host: localHost,
+          ),
+          homeAdvice,
+          reason: 'local host $localHost should get at-home advice',
+        );
+      }
+
+      for (final remoteHost in const [
+        '100.64.0.7',
+        '100.127.255.254',
+        'fd7a:115c:a1e0::7',
+        'FD7A:115C:A1E0:0000::1',
+        'quark-1234.tailnet.ts.net',
+        'home.mydomain.com',
+        'quark.example.com',
+        '203.0.113.10',
+      ]) {
+        expect(
+          Errors.voiceRoomJoin(
+            const ChatRoomUnreachable(),
+            isBrowser: true,
+            host: remoteHost,
+          ),
+          browserAway,
+          reason: 'non-local host $remoteHost should get away-from-home advice',
+        );
+        expect(
+          Errors.voiceRoomLost(
+            const ChatRoomUnreachable(),
+            isBrowser: true,
+            host: remoteHost,
+          ),
+          'The voice room was disconnected. $browserAway',
+          reason: 'lost room on $remoteHost should carry away-from-home advice',
+        );
+      }
+    },
+  );
 
   test('vault password errors specify Quark password (#6080)', () {
     for (final line in [

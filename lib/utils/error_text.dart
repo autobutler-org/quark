@@ -17,6 +17,7 @@ import 'package:quark/utils/computer_backup_config.dart';
 import 'package:quark/services/auth_secret.dart';
 import 'package:quark/services/authenticated_service.dart';
 import 'package:quark/services/chat_room_media.dart';
+import 'package:quark/services/local_trust.dart';
 import 'package:quark/services/photo_index_service.dart';
 import 'package:quark/services/storage_service.dart' show StorageDevice;
 import 'package:quark/utils/books_config.dart';
@@ -36,6 +37,31 @@ bool isPhonePlatform([TargetPlatform? platform]) {
 /// Android, `'this computer'` on desktop (#3779, #4097).
 String thisDevice([TargetPlatform? platform]) =>
     isPhonePlatform(platform) ? 'this phone' : 'this computer';
+
+/// Whether [host] (a bare [Uri.host]) is a local home-network address rather
+/// than a remote-access or public internet address (#5984).
+bool _isHomeVoiceHost(String? host) {
+  if (host == null || host.isEmpty) return false;
+  if (_isTailnetIpv6(host)) return false;
+  return isLocalTrustHost(host) || host.toLowerCase().endsWith('.localhost');
+}
+
+/// Tailnet IPv6 ULA prefix `fd7a:115c:a1e0::/48`, which falls inside
+/// `fc00::/7` ([isLocalTrustHost]) yet reaches a Quark away from home.
+bool _isTailnetIpv6(String host) {
+  if (!host.contains(':')) return false;
+  try {
+    final bytes = Uri.parseIPv6Address(host.split('%').first);
+    return bytes[0] == 0xfd &&
+        bytes[1] == 0x7a &&
+        bytes[2] == 0x11 &&
+        bytes[3] == 0x5c &&
+        bytes[4] == 0xa1 &&
+        bytes[5] == 0xe0;
+  } on FormatException {
+    return false;
+  }
+}
 
 /// Thrown when an open-time permission check for a standing channel resource
 /// finds the underlying file, folder, or album inaccessible or moved (#5538).
@@ -1817,22 +1843,37 @@ abstract final class Errors {
 
   /// Joining a voice room (#5939) failed. The Quark's own refusals, such as a
   /// full room, already read as sentences.
-  static String voiceRoomJoin(Object? error) => switch (error) {
+  static String voiceRoomJoin(
+    Object? error, {
+    bool isBrowser = kIsWeb,
+    String? host,
+  }) => switch (error) {
     ApiException(statusCode: 404) =>
       "You can't join this channel's voice room.",
     TunnelException(code: TunnelErrorCode.voicePortTaken) =>
       'Another app on ${thisDevice()} is using the connection voice rooms '
           'need away from home. Close it, then join again.',
-    ChatRoomUnreachable() => voiceRoomUnreachable(isBrowser: kIsWeb),
+    ChatRoomUnreachable() => voiceRoomUnreachable(
+      isBrowser: isBrowser,
+      atHome: _isHomeVoiceHost(
+        host != null && host.isNotEmpty ? host : absoluteApiUri('').host,
+      ),
+    ),
     _ => message(error, 'join the voice room'),
   };
 
   /// The Quark answered, but no sound could travel between it and this device
-  /// (#5941). A browser has no way in from away of its own, unlike the apps.
-  static String voiceRoomUnreachable({required bool isBrowser}) => isBrowser
-      ? "Can't reach voice on this Quark. Away from home, voice rooms work in "
-            'a browser only on a computer connected with the Tailscale app. '
-            'You can also join from the Quark app.'
+  /// (#5941, #5984). Away from home a browser has no tunnel of its own, so it
+  /// points to the Quark app; on a local address it gives the same network
+  /// advice as the apps.
+  static String voiceRoomUnreachable({
+    required bool isBrowser,
+    required bool atHome,
+  }) => isBrowser && !atHome
+      ? "Can't reach voice on this Quark. If you're away from home, join "
+            'from the Quark app. Otherwise, try again in a moment or ask an '
+            "admin to check that the network lets the Quark's voice port "
+            'through.'
       : "Can't reach voice on this Quark. Try again in a moment. If it keeps "
             'happening, ask an admin to check that the network lets the '
             "Quark's voice port through.";
@@ -1912,9 +1953,13 @@ abstract final class Errors {
 
   /// A voice room dropped and could not be joined again in time because of
   /// [error].
-  static String voiceRoomLost(Object? error) =>
+  static String voiceRoomLost(
+    Object? error, {
+    bool isBrowser = kIsWeb,
+    String? host,
+  }) =>
       'The voice room was disconnected. '
-      '${error == null ? quarkDisconnectedInline : voiceRoomJoin(error)}';
+      '${error == null ? quarkDisconnectedInline : voiceRoomJoin(error, isBrowser: isBrowser, host: host)}';
 
   /// This account joined a voice room on another device, which takes it out of
   /// the one here.
