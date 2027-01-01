@@ -442,7 +442,11 @@ helper (`scripts/android-play-auth.bash`) as `scripts/android-publish.bash`:
    `com.android.vending.CHECK_LICENSE` permission from Google Play's automatic
    protection, aborting before writing output if either is present — see
    [Leave automatic protection off in Play Console](#leave-automatic-protection-off-in-play-console).
-5. Writes the release assets into `build/android-play-release/` (kept separate from
+5. Verifies the APK retains all seven `drawable/audio_service_*` media
+   notification icons kept by `android/app/src/main/res/raw/keep.xml` (#6000,
+   #6006), aborting before writing output if resource shrinking stripped any of
+   them.
+6. Writes the release assets into `build/android-play-release/` (kept separate from
    `build/android-release/` where the upload-key test APK lives):
    - `quark-v<version>-universal.apk` — versioned filename matched by Obtainium's regex
      `quark-v.*-universal\.apk$`

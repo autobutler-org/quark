@@ -2,9 +2,9 @@
 
 # Downloads Google Play's generated universal APK for a published versionCode,
 # verifies its signing certificate matches Play's deployment certificate, checks
-# that Play's automatic protection (com.pairip) is absent, and writes the
-# Obtainium-matchable versioned APK, a stable versionless APK alias, and their
-# SHA-256 checksum files.
+# that Play's automatic protection (com.pairip) is absent and the media
+# notification drawables are kept, and writes the Obtainium-matchable versioned
+# APK, a stable versionless APK alias, and their SHA-256 checksum files.
 #
 # Direct-distribution APKs must come from Google Play rather than Gradle's local
 # `flutter build apk` output: Play App Signing strips the upload key and re-signs
@@ -12,7 +12,7 @@
 # a signing lineage with Play Store installs.
 #
 # Authenticates as a service account via scripts/android-play-auth.bash.
-# cspell:words apksigner findall fullmatch jarfile libpairipcore licensecheck namelist pairip printcert
+# cspell:words apksigner drawables findall fullmatch jarfile libpairipcore licensecheck namelist pairip printcert
 
 set -euo pipefail
 
@@ -209,6 +209,73 @@ PY
         "$(sed 's/^/    /' "${pairip_out}")"
 }
 
+# audio_service resolves its media notification small icon and transport action
+# buttons dynamically by drawable name, so R8 resource shrinking strips them
+# unless android/app/src/main/res/raw/keep.xml preserves @drawable/audio_service_*
+# (#6000, #6006). Without the small icon, Android kills the app on song start.
+verify_apk_media_notification_icons() {
+    local apk_path="$1" work_dir="$2"
+    local icons_out="${work_dir}/media-icons-verify.txt"
+    local rc=0
+
+    python3 - "${apk_path}" >"${icons_out}" 2>&1 <<'PY' || rc=$?
+import re
+import sys
+import zipfile
+
+apk_path = sys.argv[1]
+required = {
+    "audio_service_fast_forward",
+    "audio_service_fast_rewind",
+    "audio_service_pause",
+    "audio_service_play_arrow",
+    "audio_service_skip_next",
+    "audio_service_skip_previous",
+    "audio_service_stop",
+}
+entry_rx = re.compile(r"^res/drawable[^/]*/(audio_service_[a-z_]+)\.(?:png|webp|xml)$")
+found = set()
+
+try:
+    with zipfile.ZipFile(apk_path) as zf:
+        for name in zf.namelist():
+            m = entry_rx.match(name)
+            if m:
+                found.add(m.group(1))
+except zipfile.BadZipFile as exc:
+    print(f"invalid APK zip archive: {exc}")
+    sys.exit(2)
+
+missing = sorted(required - found)
+if missing:
+    for icon in missing:
+        print(icon)
+    sys.exit(1)
+PY
+
+    if [[ "${rc}" -eq 0 ]]; then
+        echo "Verified APK retains all audio_service media notification drawables." >&2
+        return 0
+    fi
+
+    if [[ "${rc}" -eq 1 ]]; then
+        local -a missing_lines=()
+        local icon
+        while IFS= read -r icon; do
+            [[ -n "${icon}" ]] && missing_lines+=("  drawable/${icon}")
+        done < "${icons_out}"
+        play_die "downloaded APK is missing required media notification drawables:" \
+            "${missing_lines[@]}" \
+            "Refusing to write output: playing music crashes Android release builds when" \
+            "audio_service notification icons are stripped (#6000, #6006)." \
+            "Ensure android/app/src/main/res/raw/keep.xml keeps @drawable/audio_service_*," \
+            "then build and upload a new bundle."
+    fi
+
+    play_die "failed to inspect '${apk_path}' for media notification drawables." \
+        "$(sed 's/^/    /' "${icons_out}")"
+}
+
 compute_sha256() {
     local file_path="$1"
     if command -v sha256sum >/dev/null 2>&1; then
@@ -330,6 +397,7 @@ if [[ -n "${EXPECTED_CERT_NORM}" ]]; then
 fi
 
 verify_apk_no_pairip "${TMP_APK}" "${WORK_DIR}"
+verify_apk_media_notification_icons "${TMP_APK}" "${WORK_DIR}"
 
 DIGEST="$(compute_sha256 "${TMP_APK}")"
 [[ -n "${DIGEST}" ]] || play_die "could not compute SHA-256 checksum for '${APK_FILENAME}'."

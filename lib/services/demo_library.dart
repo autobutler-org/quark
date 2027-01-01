@@ -90,6 +90,17 @@ abstract final class DemoLibrary {
   static Uri mediaUrl(String path) =>
       Uri.parse('asset:///${assetFor(path) ?? 'missing'}');
 
+  /// The files-relative path behind [url] when it is a bundled demo `asset:`
+  /// URL from [mediaUrl], or null otherwise.
+  static String? pathForMediaUrl(Uri url) {
+    if (url.scheme != 'asset') return null;
+    final asset = url.path.replaceAll(RegExp(r'^/+'), '');
+    for (final file in files) {
+      if (file.asset == asset) return file.path;
+    }
+    return null;
+  }
+
   /// The calendar around [now]: a few plans this week and next, a weekly class
   /// and a birthday, as `GET /calendar/events` answers them.
   static List<Map<String, Object?>> calendarEvents(DateTime now) {
