@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -269,6 +271,220 @@ func TestLockManagerActiveLocksPrivacyAndSubtreeRelease(t *testing.T) {
 	if err := mgr.ForRequest(1, "").Unlock(now, siblingTok); err != nil {
 		t.Fatalf("Unlock sibling: %v", err)
 	}
+}
+
+func TestLockManagerTaggedIfAndSameAccountEnforcement(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	resolve := func(hrefPath string) (string, string, bool) {
+		mt := parseDAVPath(hrefPath)
+		if mt.kind != targetDrive {
+			return "", "", false
+		}
+		return mt.serial, mt.rel, true
+	}
+
+	t.Run("tagged_if_narrows_to_tagged_target", func(t *testing.T) {
+		mgr := NewLockManager()
+		mgr.now = func() time.Time { return now }
+		ls := mgr.ForRequest(1, "")
+
+		dstTok, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/dst.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Create dst lock: %v", err)
+		}
+
+		// Tagging unlocked src with dst's lock token must fail If evaluation (412).
+		req := httptest.NewRequest("MOVE", "https://quark.local/dav/files/users/alice/src.txt", nil)
+		req.Header.Set("If", "</dav/files/users/alice/src.txt> (<"+dstTok+">)")
+		rel, status, err := mgr.ConfirmRequest(req, 1, "", "users/alice/src.txt", "", "users/alice/dst.txt", resolve)
+		if err == nil || status != http.StatusPreconditionFailed {
+			if rel != nil {
+				rel()
+			}
+			t.Fatalf("ConfirmRequest(src tagged with dst token) = (%d, %v), want (412, err)", status, err)
+		}
+
+		srcTok, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/src.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Create src lock: %v", err)
+		}
+		if err := ls.Unlock(now, dstTok); err != nil {
+			t.Fatalf("Unlock dst: %v", err)
+		}
+
+		// Tagging unlocked dst with src's lock token must also fail If evaluation (412).
+		req = httptest.NewRequest("MOVE", "https://quark.local/dav/files/users/alice/src.txt", nil)
+		req.Header.Set("If", "</dav/files/users/alice/dst.txt> (<"+srcTok+">)")
+		rel, status, err = mgr.ConfirmRequest(req, 1, "", "users/alice/src.txt", "", "users/alice/dst.txt", resolve)
+		if err == nil || status != http.StatusPreconditionFailed {
+			if rel != nil {
+				rel()
+			}
+			t.Fatalf("ConfirmRequest(dst tagged with src token) = (%d, %v), want (412, err)", status, err)
+		}
+
+		// When both targets are locked, submitting only src's token must fail with 423.
+		dstTok, err = ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/dst.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Re-create dst lock: %v", err)
+		}
+		req = httptest.NewRequest("MOVE", "https://quark.local/dav/files/users/alice/src.txt", nil)
+		req.Header.Set("If", "</dav/files/users/alice/src.txt> (<"+srcTok+">)")
+		rel, status, err = mgr.ConfirmRequest(req, 1, "", "users/alice/src.txt", "", "users/alice/dst.txt", resolve)
+		if err == nil || status != xwebdav.StatusLocked {
+			if rel != nil {
+				rel()
+			}
+			t.Fatalf("ConfirmRequest(missing dst token) = (%d, %v), want (423, err)", status, err)
+		}
+
+		// Submitting matching tokens for both locked targets succeeds.
+		req.Header.Set("If", "</dav/files/users/alice/src.txt> (<"+srcTok+">) </dav/files/users/alice/dst.txt> (<"+dstTok+">)")
+		rel, status, err = mgr.ConfirmRequest(req, 1, "", "users/alice/src.txt", "", "users/alice/dst.txt", resolve)
+		if err != nil || status != 0 {
+			t.Fatalf("ConfirmRequest(both tokens) = (%d, %v), want (0, nil)", status, err)
+		}
+		rel()
+	})
+
+	t.Run("same_account_path_request_confirm", func(t *testing.T) {
+		mgr := NewLockManager()
+		mgr.now = func() time.Time { return now }
+		ls := mgr.ForRequest(1, "")
+
+		tokA, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/a.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Create a.txt lock: %v", err)
+		}
+		tokB, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/b.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Create b.txt lock: %v", err)
+		}
+
+		pathA := mgr.ForPathRequest(1, "", "/dav/files", "users/alice/a.txt")
+		if rel, err := pathA.Confirm(now, "/users/alice/b.txt", "", xwebdav.Condition{Token: tokB}); err != xwebdav.ErrConfirmationFailed {
+			if rel != nil {
+				rel()
+			}
+			t.Fatalf("Confirm(a.txt with b.txt tagged token) err = %v, want ErrConfirmationFailed", err)
+		}
+		rel, err := pathA.Confirm(now, "/users/alice/a.txt", "", xwebdav.Condition{Token: tokA})
+		if err != nil {
+			t.Fatalf("Confirm(a.txt with own token): %v", err)
+		}
+		rel()
+
+		// Infinite-depth ancestor lock tagged on the ancestor collection still confirms child path.
+		dirTok, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/dir",
+			Duration:  5 * time.Minute,
+			ZeroDepth: false,
+		})
+		if err != nil {
+			t.Fatalf("Create dir lock: %v", err)
+		}
+		pathChild := mgr.ForPathRequest(1, "", "/dav/files", "users/alice/dir/child.txt")
+		rel, err = pathChild.Confirm(now, "/users/alice/dir", "", xwebdav.Condition{Token: dirTok})
+		if err != nil {
+			t.Fatalf("Confirm(child with ancestor infinite lock): %v", err)
+		}
+		rel()
+	})
+
+	t.Run("same_account_descendant_locks", func(t *testing.T) {
+		mgr := NewLockManager()
+		mgr.now = func() time.Time { return now }
+		ls := mgr.ForRequest(1, "")
+
+		insideTok, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/folder/inside.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Create inside lock: %v", err)
+		}
+		otherTok, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/other.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Create other lock: %v", err)
+		}
+
+		// No If header on folder with same-account locked descendant -> 423.
+		req := httptest.NewRequest(http.MethodDelete, "https://quark.local/dav/files/users/alice/folder", nil)
+		rel, status, err := mgr.ConfirmRequest(req, 1, "", "users/alice/folder", "", "", resolve)
+		if err == nil || status != xwebdav.StatusLocked {
+			if rel != nil {
+				rel()
+			}
+			t.Fatalf("ConfirmRequest(folder without If) = (%d, %v), want (423, err)", status, err)
+		}
+
+		// Unrelated same-account tagged If on folder -> 423.
+		req.Header.Set("If", "</dav/files/users/alice/other.txt> (<"+otherTok+">)")
+		rel, status, err = mgr.ConfirmRequest(req, 1, "", "users/alice/folder", "", "", resolve)
+		if err == nil || status != xwebdav.StatusLocked {
+			if rel != nil {
+				rel()
+			}
+			t.Fatalf("ConfirmRequest(folder with unrelated If) = (%d, %v), want (423, err)", status, err)
+		}
+
+		// Second locked descendant requires both descendant tokens.
+		secondTok, err := ls.Create(now, xwebdav.LockDetails{
+			Root:      "/users/alice/folder/sub/second.txt",
+			Duration:  5 * time.Minute,
+			ZeroDepth: true,
+		})
+		if err != nil {
+			t.Fatalf("Create second lock: %v", err)
+		}
+		req.Header.Set("If", "</dav/files/users/alice/folder/inside.txt> (<"+insideTok+">)")
+		rel, status, err = mgr.ConfirmRequest(req, 1, "", "users/alice/folder", "", "", resolve)
+		if err == nil || status != xwebdav.StatusLocked {
+			if rel != nil {
+				rel()
+			}
+			t.Fatalf("ConfirmRequest(folder missing second descendant token) = (%d, %v), want (423, err)", status, err)
+		}
+		// Partial confirmation failure must release holds already acquired.
+		checkRel, err := ls.Confirm(now, "/users/alice/folder/inside.txt", "", xwebdav.Condition{Token: insideTok})
+		if err != nil {
+			t.Fatalf("insideTok remained held after failed ConfirmRequest: %v", err)
+		}
+		checkRel()
+
+		// Presenting both descendant tokens succeeds and holds them until release.
+		req.Header.Set("If", "</dav/files/users/alice/folder/inside.txt> (<"+insideTok+">) </dav/files/users/alice/folder/sub/second.txt> (<"+secondTok+">)")
+		rel, status, err = mgr.ConfirmRequest(req, 1, "", "users/alice/folder", "", "", resolve)
+		if err != nil || status != 0 {
+			t.Fatalf("ConfirmRequest(folder with all descendant tokens) = (%d, %v), want (0, nil)", status, err)
+		}
+		rel()
+	})
 }
 
 type fakeSpaceVFS struct {

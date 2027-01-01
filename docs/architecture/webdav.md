@@ -106,7 +106,8 @@ Argon2id auth-key derivation (#2687). `/dav/` enforces five layers in
   `<D:owner>` and `<D:locktoken>` from `DAV:lockdiscovery` when viewed by other users, caps timeouts at `10m`
   (`MaxLockDuration`) and active locks at `1,000` per user (`MaxLocksPerUser`), and supports lock-null file creation
   and one-sided `MOVE` lock confirmation. A write checks the locks on every path it changes, whatever resource its
-  `If` header is tagged with, and is a `423` when someone else holds one on the path or on anything beneath it.
+  `If` header is tagged with, and is a `423` when an active lock on the path or on anything beneath it is not
+  satisfied by a submitted lock token.
   `COPY` changes nothing at its source, so it neither checks nor releases locks there.
 - **RFC 4331 quota & 64 MiB internal margin ([`internal/webdav/quota.go`](../../internal/webdav/quota.go)):**
   `PROPFIND` serves protected `DAV:quota-available-bytes` and `DAV:quota-used-bytes`. Writes to the internal drive

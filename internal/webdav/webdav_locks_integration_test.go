@@ -120,23 +120,62 @@ func TestWebDAVTaggedIfStillChecksWhatIsWritten(t *testing.T) {
 	h.as(t, "bob", http.MethodPut, "free.txt", ifTagged, http.StatusNoContent)
 	h.as(t, "alice", http.MethodPut, "free.txt", ifTagged, http.StatusPreconditionFailed)
 
-	// Each side of a move can have a lock of its own.
-	both := "<" + h.tlsServer.URL + lockShared + "report.txt> (" + report + ") <" +
-		h.tlsServer.URL + lockShared + "free.txt> (" + h.lock(t, "alice", "free.txt") + ")"
+	// A tagged If list naming one side of a MOVE cannot be satisfied by a lock on the other side.
+	h.as(t, "alice", "MOVE", "free.txt", h.to("report.txt", "<"+h.tlsServer.URL+lockShared+"free.txt> ("+report+")"), http.StatusPreconditionFailed)
+	h.as(t, "alice", "MOVE", "report.txt", h.to("free.txt", "<"+h.tlsServer.URL+lockShared+"free.txt> ("+report+")"), http.StatusPreconditionFailed)
+
+	// Same-account PROPPATCH with a tagged If referencing another file's lock token must fail.
+	freeLock := h.lock(t, "alice", "free.txt")
+	aliceOtherTag := "<" + h.tlsServer.URL + lockShared + "free.txt> (" + freeLock + ")"
+	h.as(t, "alice", "PROPPATCH", "report.txt", nil, http.StatusLocked)
+	h.as(t, "alice", "PROPPATCH", "report.txt", map[string]string{"If": aliceOtherTag}, http.StatusPreconditionFailed)
+	h.as(t, "alice", "PROPPATCH", "report.txt", map[string]string{
+		"If": "<" + h.tlsServer.URL + lockShared + "report.txt> (" + report + ")",
+	}, http.StatusMultiStatus)
+
+	// Each locked side of a move requires its own lock token.
+	onlySrc := "<" + h.tlsServer.URL + lockShared + "report.txt> (" + report + ")"
+	h.as(t, "alice", "MOVE", "report.txt", h.to("free.txt", onlySrc), http.StatusLocked)
+	both := onlySrc + " <" + h.tlsServer.URL + lockShared + "free.txt> (" + freeLock + ")"
 	h.as(t, "alice", "MOVE", "report.txt", h.to("free.txt", both), http.StatusNoContent)
 }
 
 func TestWebDAVFolderChangesRespectLocksInside(t *testing.T) {
-	h := newLockHarness(t, "folder/", "folder/inside.txt", "other/")
+	h := newLockHarness(t, "folder/", "folder/inside.txt", "other/", "unrelated.txt")
 	inside := h.lock(t, "alice", "folder/inside.txt")
+	unrelated := h.lock(t, "alice", "unrelated.txt")
+	ifUnrelated := map[string]string{
+		"If": "<" + h.tlsServer.URL + lockShared + "unrelated.txt> (" + unrelated + ")",
+	}
 
 	h.as(t, "bob", http.MethodDelete, "folder", nil, http.StatusLocked)
 	h.as(t, "bob", "MOVE", "folder", h.to("moved"), http.StatusLocked)
 	h.as(t, "bob", "COPY", "other", h.to("folder"), http.StatusLocked)
+
+	// A second client on the same account cannot delete, move, or overwrite a
+	// folder containing a locked file without presenting that descendant's token.
+	h.as(t, "alice", http.MethodDelete, "folder", nil, http.StatusLocked)
+	h.as(t, "alice", http.MethodDelete, "folder", ifUnrelated, http.StatusLocked)
+	h.as(t, "alice", "MOVE", "folder", h.to("moved"), http.StatusLocked)
+	h.as(t, "alice", "MOVE", "folder", h.to("moved", ifUnrelated["If"]), http.StatusLocked)
+	h.as(t, "alice", "COPY", "other", h.to("folder"), http.StatusLocked)
+	h.as(t, "alice", "COPY", "other", h.to("folder", ifUnrelated["If"]), http.StatusLocked)
+	h.as(t, "alice", "MOVE", "other", h.to("folder"), http.StatusLocked)
+
+	// The descendant lock remains intact.
+	h.as(t, "alice", http.MethodPut, "folder/inside.txt", nil, http.StatusLocked)
 	h.as(t, "alice", http.MethodPut, "folder/inside.txt", map[string]string{"If": "(" + inside + ")"}, http.StatusNoContent)
 
-	// The one editing can still delete the folder, and its lock goes with it.
-	h.as(t, "alice", http.MethodDelete, "folder", nil, http.StatusNoContent)
-	h.as(t, "bob", "MKCOL", "folder", nil, http.StatusCreated)
-	h.as(t, "bob", http.MethodPut, "folder/inside.txt", nil, http.StatusCreated)
+	// Presenting the descendant's lock token allows moving or deleting the folder,
+	// and releases the subtree's lock.
+	taggedInside := "<" + h.tlsServer.URL + lockShared + "folder/inside.txt> (" + inside + ")"
+	h.as(t, "alice", "MOVE", "folder", h.to("moved", taggedInside), http.StatusCreated)
+	h.as(t, "alice", http.MethodPut, "moved/inside.txt", nil, http.StatusNoContent)
+
+	movedInside := h.lock(t, "alice", "moved/inside.txt")
+	h.as(t, "alice", http.MethodDelete, "moved", nil, http.StatusLocked)
+	taggedMovedInside := "<" + h.tlsServer.URL + lockShared + "moved/inside.txt> (" + movedInside + ")"
+	h.as(t, "alice", http.MethodDelete, "moved", map[string]string{"If": taggedMovedInside}, http.StatusNoContent)
+	h.as(t, "bob", "MKCOL", "moved", nil, http.StatusCreated)
+	h.as(t, "bob", http.MethodPut, "moved/inside.txt", nil, http.StatusCreated)
 }
