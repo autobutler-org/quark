@@ -426,7 +426,8 @@ that you joined with the app open.
 - **Computers.** The room lasts while the window is open. A computer that sleeps drops out and rejoins if it wakes
   within the two minutes.
 - **Sound.** On phones the app offers speaker, earpiece and Bluetooth. The speaker is the default, since a room is
-  something you leave on while doing other things.
+  something you leave on while doing other things. Connecting headphones moves the sound to them, and the choice is
+  then between them and the speaker.
 - **Battery.** Nothing runs when you are not in a room beyond what alerts use now. The spike measures 30 minutes in a
   room on one phone of each kind, direct and relayed.
 

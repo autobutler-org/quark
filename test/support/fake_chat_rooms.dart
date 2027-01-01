@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:quark/controllers/chat_room_controller.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_room.dart';
+import 'package:quark/services/chat_room_device.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -49,6 +50,11 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
   List<ChatRoomPictureItem> pictures = const [];
   @override
   ChatRoomPictureItem? windowPicture;
+
+  @override
+  List<ChatRoomOutput> outputs = const [ChatRoomOutput.speaker];
+  @override
+  ChatRoomOutput output = ChatRoomOutput.speaker;
 
   final Map<int, List<ChatRoomPersonItem>> inRoom = {};
   final Set<int> full = {};
@@ -133,6 +139,9 @@ class FakeChatRooms extends ChangeNotifier implements ChatRoomController {
   @override
   Widget? pictureOf(int userId) =>
       SizedBox.expand(key: ValueKey('video_$userId'));
+
+  @override
+  void setOutput(ChatRoomOutput output) => calls.add('output ${output.name}');
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

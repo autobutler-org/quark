@@ -68,6 +68,15 @@ abstract final class VoiceRoomConfig {
   /// the first time.
   static const unwantedPictureLasts = Duration(seconds: 3);
 
+  /// How long the phone's sound is held for a room that is still closing.
+  static const soundClosedWithin = Duration(seconds: 5);
+
+  /// How often a computer in a room checks whether it slept.
+  static const wakeCheckEvery = Duration(seconds: 10);
+
+  /// What a room is called where names are hidden (`chatAlertsHideNames`).
+  static const hiddenTitle = 'Voice room';
+
   /// How often the app looks at who is making a sound.
   static const levelEvery = Duration(milliseconds: 300);
 

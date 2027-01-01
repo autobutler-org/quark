@@ -321,7 +321,9 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'Files > Record or in Chat, or while you are in '
                                   'a voice room you joined. While you are muted '
                                   'in a voice room, nothing the microphone hears '
-                                  'is sent. Nothing is recorded in the '
+                                  'is sent. A voice room goes on while the phone '
+                                  'is locked or another app is open, until you '
+                                  'leave it. Nothing is recorded in the '
                                   'background.',
                             ),
                             PrivacyPermissionRow(
@@ -406,6 +408,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'Keeps music playing, or a book being read '
                                   'aloud in your phone\'s own voice, with '
                                   'lock-screen controls in the background, '
+                                  'keeps a voice room you joined going, '
                                   'lets Phone backup upload photos while the app '
                                   'is closed, respecting your Wi-Fi-only and '
                                   'charging-only settings, and, on Android, '
@@ -413,9 +416,10 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'chat alerts arrive right away.',
                               whenUsed:
                                   'Only while playing music, while Read aloud is '
-                                  'reading a book, when Phone backup is '
-                                  'switched on, or, on Android, when you turn on '
-                                  'Instant chat alerts.',
+                                  'reading a book, while you are in a voice '
+                                  'room, when Phone backup is switched on, or, '
+                                  'on Android, when you turn on Instant chat '
+                                  'alerts.',
                               isLast: true,
                             ),
                           ],

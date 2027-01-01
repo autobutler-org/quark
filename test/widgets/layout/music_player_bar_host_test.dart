@@ -14,6 +14,7 @@ import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/chat_room_device.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/widgets/chat/show_chat_microphones_sheet.dart';
@@ -461,6 +462,37 @@ void main() {
       rooms.change(() => rooms.phase = ChatRoomPhase.reconnecting);
       await tester.pump();
       expect(find.text('Reconnecting'), findsOneWidget);
+    });
+
+    testBothViewports('moves the sound on to the next output', (
+      tester,
+      size,
+    ) async {
+      await pumpHost(tester, size: size);
+      enter();
+      await tester.pump();
+      final output = find.byKey(const ValueKey('room_bar_output'));
+      expect(output, findsNothing, reason: 'only a speaker');
+
+      rooms.change(
+        () => rooms.outputs = [ChatRoomOutput.speaker, ChatRoomOutput.earpiece],
+      );
+      await tester.pump();
+      expect(
+        tester.widget<QuarkBarIconButton>(output).tooltip,
+        'Sound: speaker. Switch to earpiece',
+      );
+      await tester.tap(output);
+
+      rooms.change(
+        () => rooms
+          ..outputs = [ChatRoomOutput.headset, ChatRoomOutput.speaker]
+          ..output = ChatRoomOutput.speaker,
+      );
+      await tester.pump();
+      await tester.tap(output);
+      expect(rooms.calls, ['output earpiece', 'output headset']);
+      expect(tester.takeException(), isNull);
     });
   });
 }

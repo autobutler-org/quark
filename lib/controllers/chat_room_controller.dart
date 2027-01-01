@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener, Widget;
+import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_channel_keys_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
@@ -20,6 +21,7 @@ import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_identity_trust_store.dart';
 import 'package:quark/services/chat_key_service.dart';
 import 'package:quark/services/chat_messages_service.dart';
+import 'package:quark/services/chat_room_device.dart';
 import 'package:quark/services/chat_room_keys.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/chat_room_platform.dart';
@@ -104,6 +106,12 @@ class ChatRoomPerson {
 /// camera is on, and [windowPicture] the one for the small window over the
 /// other pages.
 ///
+/// A [ChatRoomDevice] keeps the room going with the phone locked or another
+/// app open (#5942). A phone call mutes this device and silences the room
+/// until it ends. A computer that slept for longer than
+/// [VoiceRoomConfig.rejoinFor] leaves the room as it wakes, so nobody is heard
+/// by surprise the next morning.
+///
 /// What the user should be told, such as why a room was left, comes out of
 /// [notices].
 ///
@@ -116,6 +124,9 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     String? Function()? unavailableReason,
     ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)?
     newMedia,
+    ChatRoomDevice Function(void Function(ChatRoomDeviceEvent event) onEvent)?
+    newDevice,
+    ValueListenable<bool>? hidesNames,
     Future<List<ChatRoom>?> Function()? fetchRooms,
     Future<List<ChatRoomMember>> Function(int channelId)? fetchMembers,
     ChatRoomJoin? joinRoom,
@@ -152,6 +163,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   }) : _unavailableReason =
            unavailableReason ?? (() => chatRoomUnavailableReason),
        _newMedia = newMedia ?? ChatRoomMedia.new,
+       _newDevice = newDevice ?? ChatRoomDevice.new,
+       _givenHidesNames = hidesNames,
        _fetchRooms = fetchRooms ?? ChatRoomService.fetchRooms,
        _fetchMembers = fetchMembers ?? ChatRoomService.fetchMembers,
        _joinRoom = joinRoom ?? ChatRoomService.join,
@@ -212,6 +225,11 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   final ChatRoomMedia Function(void Function(ChatRoomMediaEvent event) onEvent)
   _newMedia;
+  final ChatRoomDevice Function(
+    void Function(ChatRoomDeviceEvent event) onEvent,
+  )
+  _newDevice;
+  final ValueListenable<bool>? _givenHidesNames;
   final Future<List<ChatRoom>?> Function() _fetchRooms;
   final Future<List<ChatRoomMember>> Function(int channelId) _fetchMembers;
   final ChatRoomJoin _joinRoom;
@@ -302,6 +320,23 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
 
   /// What shows the room's pictures in its channel right now.
   final Set<Object> _channelViews = {};
+
+  late final ChatRoomDevice _device = _newDevice(_onDeviceEvent);
+  late final Listenable _hidesNames =
+      _givenHidesNames ?? ChatAlertsController.instance;
+
+  /// What [_device] was last told, and the telling still under way.
+  ChatRoomStatus? _shown;
+  Future<void> _showing = Future.value();
+
+  /// Done once the last room's sound is closed.
+  Future<void> _soundClosed = Future.value();
+
+  /// Whether a phone call has the sound.
+  bool _interrupted = false;
+  bool _hasHeadset = false;
+  bool _hasEarpiece = false;
+  ChatRoomOutput _output = ChatRoomOutput.speaker;
   final _notices = StreamController<String>.broadcast();
 
   /// What the user should be told, ready to show.
@@ -341,7 +376,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   bool get isMuted => switch (_stay) {
     null => true,
     final stay when stay.phase == ChatRoomPhase.reconnecting =>
-      !stay.wantsMicrophone,
+      !_wantsMicrophone(stay),
     final stay => !stay.microphoneOn,
   };
 
@@ -443,6 +478,24 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       return;
     }
     if (isShown) _stay?.windowClosed = false;
+    notifyListeners();
+  }
+
+  /// What the room's sound can come out of on this phone. An earpiece is not
+  /// offered next to headphones, which a phone sends the sound to over it.
+  List<ChatRoomOutput> get outputs => [
+    if (_hasHeadset) ChatRoomOutput.headset,
+    ChatRoomOutput.speaker,
+    if (_hasEarpiece && !_hasHeadset) ChatRoomOutput.earpiece,
+  ];
+
+  /// Where the room's sound comes out.
+  ChatRoomOutput get output => _output;
+
+  /// Moves the room's sound to [output], one of [outputs].
+  void setOutput(ChatRoomOutput output) {
+    if (!outputs.contains(output)) return;
+    _output = output;
     notifyListeners();
   }
 
@@ -576,6 +629,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     _channelKeys.addListener(_onKeysChanged);
     _trustStore.addListener(_onTrustChanged);
     _connectionChanges.addListener(_onConnectionChanged);
+    addListener(_showOnDevice);
+    _hidesNames.addListener(_showOnDevice);
     if (!kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS)) {
@@ -604,6 +659,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     if (unavailableReason case final reason?) return _notices.add(reason);
     unawaited(leave());
     final stay = _stay = _Stay(channel.id, title, isDirect: channel.isDirect);
+    _watchForSleep(stay);
     notifyListeners();
     try {
       await _loadChoices();
@@ -658,6 +714,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       SharedPreferences.getInstance().then((p) => p.setBool(_mutedKey, muted)),
     );
     stay.wantsMicrophone = !muted;
+    // The phone does not always say that a call ended.
+    if (!muted && _interrupted) await _setInterrupted(false);
     await _applyMicrophone(stay);
   }
 
@@ -886,14 +944,110 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     await media.closeMicrophone();
   });
 
+  /// Tells the device about the room, one change after the other. Skips what
+  /// changed again before its turn.
+  void _showOnDevice() {
+    if (_status == _shown) return;
+    _showing = _showing.then((_) async {
+      final status = isDisposed ? null : _status;
+      if (status == _shown) return;
+      _shown = status;
+      if (status != null) return _device.show(status);
+      _interrupted = false;
+      _output = _hasHeadset ? ChatRoomOutput.headset : ChatRoomOutput.speaker;
+      await _device.leave(soundClosed: _soundClosed);
+    });
+  }
+
+  ChatRoomStatus? get _status => switch (_stay) {
+    null => null,
+    final stay => (
+      title: _isNameHidden ? VoiceRoomConfig.hiddenTitle : stay.title,
+      isMuted: isMuted,
+      canTalk: stay.canTalk,
+      isInside: stay.phase == ChatRoomPhase.inside,
+      output: _output,
+      hasHeadset: _hasHeadset,
+    ),
+  };
+
+  bool get _isNameHidden => switch (_hidesNames) {
+    final ValueListenable<bool> given => given.value,
+    // Until the account's choice is read, it may be to hide them.
+    final ChatAlertsController alerts => !alerts.hasLoaded || alerts.hideNames,
+    _ => true,
+  };
+
+  void _onDeviceEvent(ChatRoomDeviceEvent event) {
+    if (isDisposed || _stay == null) return;
+    switch (event) {
+      case ChatRoomDeviceMuted(:final isMuted):
+        unawaited(setMuted(isMuted));
+      case ChatRoomDeviceLeft():
+        unawaited(leave());
+      case ChatRoomDeviceInterrupted(:final isInterrupted):
+        unawaited(_setInterrupted(isInterrupted));
+      case ChatRoomDeviceOutputs(:final hasHeadset, :final hasEarpiece):
+        final isNew = hasHeadset && !_hasHeadset;
+        _hasHeadset = hasHeadset;
+        _hasEarpiece = hasEarpiece;
+        if (isNew) {
+          _output = ChatRoomOutput.headset;
+        } else if (!outputs.contains(_output)) {
+          _output = ChatRoomOutput.speaker;
+        }
+        notifyListeners();
+    }
+  }
+
+  Future<void> _setInterrupted(bool interrupted) async {
+    final stay = _stay;
+    if (stay == null) return;
+    _interrupted = interrupted;
+    notifyListeners();
+    await stay.media?.setPaused(interrupted);
+    await _applyMicrophone(stay);
+  }
+
+  bool _wantsMicrophone(_Stay stay) => stay.wantsMicrophone && !_interrupted;
+
+  /// Notes that a computer is awake, for [_leaveIfSlept] to see when it
+  /// wasn't. A phone in a room isn't put to sleep, except by a long phone call,
+  /// which the room outlives.
+  void _watchForSleep(_Stay stay) {
+    if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      return;
+    }
+    stay
+      ..awakeAt = _now()
+      ..wakeCheck = Timer.periodic(VoiceRoomConfig.wakeCheckEvery, (_) {
+        if (!_leaveIfSlept(stay)) stay.awakeAt = _now();
+      });
+  }
+
+  /// Leaves [stay]'s room if this computer slept too long to go on with it.
+  bool _leaveIfSlept(_Stay stay) {
+    final awakeAt = stay.awakeAt;
+    if (awakeAt == null ||
+        _now().difference(awakeAt) <=
+            VoiceRoomConfig.rejoinFor + VoiceRoomConfig.wakeCheckEvery) {
+      return false;
+    }
+    _end(stay, notice: Errors.voiceRoomLost(null));
+    unawaited(_tellLeft(stay.channelId, stay.joinId));
+    return true;
+  }
+
   bool _isCurrent(_Stay stay) => identical(stay, _stay) && !isDisposed;
 
   /// Forgets [stay] and closes its sound, telling the user [notice].
   void _end(_Stay stay, {String? notice}) {
     if (!_isCurrent(stay)) return;
     _stay = null;
-    stay.dropMedia();
+    _soundClosed = stay.dropMedia();
     stay.giveUp?.cancel();
+    stay.wakeCheck?.cancel();
     if (notice != null) _notices.add(notice);
     notifyListeners();
   }
@@ -914,13 +1068,17 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     final entry = await _announce(stay, version, rejoin: rejoin);
     if (!_isCurrent(stay)) return _tellLeft(channelId, joinId);
 
+    // The phone's sound is set up before anything plays or records.
+    await _showing;
+    if (!_isCurrent(stay)) return _tellLeft(channelId, joinId);
+
     if (stay.throughTunnel = _usesTunnel() ?? false) {
       // Closed by dropMedia, which may run while this opens.
       stay.closeTunnelVoice = _closeTunnelVoice;
       try {
         await _openTunnelVoice();
       } catch (_) {
-        stay.dropMedia();
+        unawaited(stay.dropMedia());
         unawaited(_tellLeft(channelId, joinId));
         rethrow;
       }
@@ -941,6 +1099,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       ..refused = const {}
       ..checked.clear();
     try {
+      if (_interrupted) await media.setPaused(true);
       await media.connect(
         url: _resolveUrl(entry.url),
         token: entry.token,
@@ -1075,7 +1234,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     try {
       while (_isCurrent(stay) &&
           stay.phase == ChatRoomPhase.inside &&
-          (stay.wantsMicrophone != stay.microphoneOn ||
+          (_wantsMicrophone(stay) != stay.microphoneOn ||
               stay.microphoneOpen && !stay.canTalk)) {
         final media = stay.media!;
         if (!stay.canTalk) {
@@ -1086,7 +1245,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           await media.closeMicrophone();
           continue;
         }
-        if (stay.wantsMicrophone && !stay.microphoneOpen) {
+        if (_wantsMicrophone(stay) && !stay.microphoneOpen) {
           try {
             await _openMicrophone(stay, media);
           } catch (e) {
@@ -1106,8 +1265,8 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           // Muted, or stopped from talking, while it opened.
           continue;
         }
-        media.setMicrophoneOn(stay.wantsMicrophone);
-        stay.microphoneOn = stay.wantsMicrophone;
+        stay.microphoneOn = _wantsMicrophone(stay);
+        media.setMicrophoneOn(stay.microphoneOn);
         notifyListeners();
       }
     } finally {
@@ -1118,6 +1277,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   /// Gets back into [stay]'s room: after a drop, or to use a new `joinId`.
   Future<void> _rejoin(_Stay stay) async {
     if (!_isCurrent(stay) || stay.phase != ChatRoomPhase.inside) return;
+    if (_leaveIfSlept(stay)) return;
     final run = ++stay.rejoins;
     stay
       ..phase = ChatRoomPhase.reconnecting
@@ -1133,7 +1293,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
       final least = VoiceRoomConfig.minRejoinWait;
       final spread = VoiceRoomConfig.maxRejoinWait - least;
       await Future<void>.delayed(least + spread * _random.nextDouble());
-      if (!_isCurrent(stay)) return;
+      if (!_isCurrent(stay) || _leaveIfSlept(stay)) return;
       try {
         if (await _isElsewhere(stay)) {
           return _end(stay, notice: Errors.voiceRoomJoinedElsewhere);
@@ -1460,11 +1620,14 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   void dispose() {
     if (_stay case final stay?) {
       _stay = null;
-      stay.dropMedia();
+      _soundClosed = stay.dropMedia();
       stay.giveUp?.cancel();
+      stay.wakeCheck?.cancel();
+      if (_started) _showOnDevice();
     }
     _readAgain?.cancel();
     if (_started) {
+      _hidesNames.removeListener(_showOnDevice);
       _events?.cancel();
       _reconnects?.cancel();
       _accountChanges.removeListener(_onAccountChanged);
@@ -1562,14 +1725,18 @@ class _Stay {
   Timer? giveUp;
   Timer? renew;
 
+  /// When this computer was last seen awake. Null on a phone.
+  DateTime? awakeAt;
+  Timer? wakeCheck;
+
   /// Checks again someone whose keys couldn't be fetched.
   Timer? recheck;
 
   /// Closes the sound and everything that belonged to it.
-  void dropMedia() {
+  Future<void> dropMedia() {
     renew?.cancel();
     recheck?.cancel();
-    unawaited(media?.close());
+    final closed = media?.close() ?? Future<void>.value();
     media = null;
     unawaited(closeTunnelVoice?.call());
     closeTunnelVoice = null;
@@ -1580,5 +1747,6 @@ class _Stay {
     cameraOpen = false;
     camerasOn = const {};
     camerasShowing = const {};
+    return closed;
   }
 }

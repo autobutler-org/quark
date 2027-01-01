@@ -189,8 +189,12 @@ Future<void> _run({bool isHidden = false}) async {
   );
   await trace.step('services', _startServices);
   // Without a window the pages would only cost memory and requests.
-  void show(bool isVisible) =>
-      runApp(isVisible ? const QuarkApp() : const SizedBox.shrink());
+  void show(bool isVisible) {
+    // A voice room lasts while the window is open (#5942).
+    if (!isVisible) unawaited(ChatRoomController.instance.leave());
+    runApp(isVisible ? const QuarkApp() : const SizedBox.shrink());
+  }
+
   ComputerBackgroundController.instance.start(
     isHidden: isHidden,
     onVisible: show,

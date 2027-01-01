@@ -713,4 +713,41 @@ tracked separately; the known outstanding items are:
 - [ ] **Closed testing requirement** — new developer accounts must run a closed test before
       production access is granted. This does not gate the internal track, but it can add
       weeks before public release.
+- [ ] **Foreground service declaration for the microphone** — the text is under
+      [Declaring the microphone foreground service](#declaring-the-microphone-foreground-service). Play asks for
+      it with the first bundle that has `FOREGROUND_SERVICE_MICROPHONE`.
 - [ ] Store listing: screenshots, feature graphic, short and full description, category.
+
+### Declaring the microphone foreground service
+
+Play Console asks about every foreground service type an app declares, under **Policy > App content > Foreground
+service permissions**. Voice rooms (#5942) add the `microphone` type and a second use of `mediaPlayback`. Voice rooms
+are off in the build unless `VOICE_ROOMS` is on, but the manifest declares the service either way, so the form has to
+be filled in for the first bundle that carries it. The owner submits it.
+
+**`FOREGROUND_SERVICE_MICROPHONE`**
+
+- **Task:** choose the one for voice or video calls. If the form only offers **Other**, choose that and use the
+  description below.
+- **Description:**
+
+  > Quark has voice rooms: a person opens a chat channel and taps the headphones button to talk with the other
+  > members of that channel, as in a group call. The foreground service starts when they tap it, with the app on
+  > screen, and sends their voice to the people in the room while they lock the phone or use another app. An ongoing
+  > notification shows the channel, whether the microphone is on, and buttons to mute and to leave. The service ends
+  > as soon as they leave the room, from the notification or in the app, or close the app from the recents list.
+  > Nothing is recorded, and the sound is end-to-end encrypted.
+
+- **What happens if the task is deferred or interrupted by the system:**
+
+  > The person stops hearing the others and can no longer be heard, in the middle of a conversation. It can't be
+  > started later, because the conversation is live.
+
+- **Video:** a link to a short screen recording that shows opening a channel, joining its voice room, the
+  notification, going to the home screen and locking the phone while the conversation goes on, muting from the
+  notification, and leaving from it. Record it on a build made with `--dart-define=VOICE_ROOMS=true`.
+
+**`FOREGROUND_SERVICE_MEDIA_PLAYBACK`** is already declared for music. Add this to its description:
+
+> Someone who joins a voice room only to listen, without allowing the microphone, hears it through the same type of
+> service, with the same notification.
