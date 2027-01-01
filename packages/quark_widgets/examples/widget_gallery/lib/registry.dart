@@ -7758,6 +7758,17 @@ final List<GalleryEntry> registry = [
     ),
   ),
   GalleryEntry(
+    name: 'MusicVolumeControl',
+    group: 'Music',
+    build: (context, log) => MusicVolumeControl(
+      volume: 0.6,
+      muted: false,
+      onToggleMute: () => log('MusicVolumeControl.onToggleMute'),
+      onVolumeChanged: (level) =>
+          log('MusicVolumeControl.onVolumeChanged($level)'),
+    ),
+  ),
+  GalleryEntry(
     name: 'MusicAudiobookControls',
     group: 'Music',
     build: (context, log) => MusicAudiobookControls(

@@ -62,6 +62,16 @@ class MusicShortcutsDialog extends StatelessWidget {
       description: 'Next song',
     ),
     MusicShortcutEntry(
+      caps: ['↑'],
+      spokenKeys: 'Up arrow',
+      description: 'Volume up 10%',
+    ),
+    MusicShortcutEntry(
+      caps: ['↓'],
+      spokenKeys: 'Down arrow',
+      description: 'Volume down 10%',
+    ),
+    MusicShortcutEntry(
       caps: ['M'],
       spokenKeys: 'M',
       description: 'Mute or unmute',

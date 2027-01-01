@@ -7,15 +7,18 @@ import 'package:quark/widgets/music/music_shortcuts_dialog.dart';
 
 /// Binds keyboard playback shortcuts for Music pages and the audio player
 /// (#6087): Space plays or pauses, ← / → seek 10 s (15 s / 30 s for long
-/// audio), Shift+← / Shift+→ move to the previous or next song, M mutes,
-/// S toggles shuffle, R cycles repeat, and ? opens [MusicShortcutsDialog].
+/// audio), Shift+← / Shift+→ move to the previous or next song, ↑ / ↓ turn
+/// the volume up or down 10%, M mutes, S toggles shuffle, R cycles repeat,
+/// and ? opens [MusicShortcutsDialog].
 ///
 /// Uses a [FocusScope] with `traversalEdgeBehavior: parentScope` so Tab still
 /// moves on to the mini player bar while leaving a text field (such as
 /// Music search) returns focus here. Never fires while typing in an
 /// [EditableText], while a dialog, sheet, popup menu, `MenuAnchor`, or drawer
 /// is open, or when a focused button can activate on Space (preventing a
-/// double-toggle). When no song is loaded, playback keys are a silent no-op.
+/// double-toggle). ↑ / ↓ are left alone while a control has keyboard focus,
+/// so they still move focus through a list, and a focused slider takes them
+/// itself. When no song is loaded, playback keys are a silent no-op.
 class MusicKeyboardShortcuts extends StatefulWidget {
   /// Wraps [child] with music keyboard shortcuts targeting [player] (or
   /// [MusicPlayerController.instance] when null).
@@ -131,6 +134,17 @@ class _MusicKeyboardShortcutsState extends State<MusicKeyboardShortcuts> {
           if (event is KeyDownEvent) player.next();
         } else {
           player.seekForward();
+        }
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.arrowDown:
+        if (shift) return KeyEventResult.ignored;
+        if (primaryFocus != _scopeNode && _hasFocusedControl(focusContext)) {
+          return KeyEventResult.ignored;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          player.volumeUp();
+        } else {
+          player.volumeDown();
         }
         return KeyEventResult.handled;
       case LogicalKeyboardKey.keyM:

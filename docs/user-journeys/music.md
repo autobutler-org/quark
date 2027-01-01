@@ -350,9 +350,9 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
 **Steps:**
 
 1. On any Music page (`/music`, album, artist, playlist, smart playlist, composer or work) or in the open full
-   player, press **Space**, **←** / **→**, **Shift+←** / **Shift+→**, **M**, **S**, **R** and **?**.
+   player, press **Space**, **←** / **→**, **Shift+←** / **Shift+→**, **↑** / **↓**, **M**, **S**, **R** and **?**.
 2. Focus the Music search field (or open a dialog such as **Edit info**), type letters including `m`, `s`, `r`,
-   spaces and `?`, then focus a button and press **Space**.
+   spaces and `?`, press **↑** / **↓**, then focus a button and press **Space**.
 3. Navigate to another page such as Photos or a video player and press **Space** or the arrow keys.
 4. In a browser, switch to another tab, then press the keyboard's play/pause, next and previous media keys.
 5. Open the browser's or the operating system's media controls.
@@ -369,6 +369,8 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
     holding an arrow keeps seeking.
   - **Shift+←** / **Shift+→** moves to the previous or next song (previous goes to the start of the song first past
     three seconds; at the end of the queue with repeat off, next does nothing and shows no error).
+  - **↑** / **↓** turns the volume up or down 10% (see JN-MU-016); holding one keeps stepping. While a button or
+    list row has keyboard focus, the arrows move focus as before instead.
   - **M** mutes and unmutes, **S** toggles shuffle, and **R** cycles repeat (off, all, one).
   - **?** (and the keyboard button in the full player's top bar on wider screens) opens the music shortcuts dialog.
   - Each player button's tooltip names its key (for example, "Pause (Space)", "Next (Shift+→)", "Mute (M)").
@@ -407,7 +409,11 @@ other.
 2. Play a quiet song, then a loud one from another album.
 3. Pick **Automatic**, then play an album from its first song, then shuffle it.
 4. In the player, tap the mute button twice.
-5. Pick **Off**.
+5. On a computer (the desktop app, or the web app in a browser window wider than a phone), drag the volume slider
+   beside the mute button to about half, press **M**, press **↑**, then drag the slider to the far left and press
+   **M** again. Reload the app, or close and reopen it, and open the player.
+6. Open the player on a phone or tablet.
+7. Pick **Off**.
 
 **Expected result:**
 
@@ -416,6 +422,12 @@ other.
 - With **Automatic**, an album played in order keeps its own quiet and loud songs; shuffled, each song is leveled on
   its own.
 - Turning mute off goes back to the leveled volume, not to full, and mute holds from song to song.
+- The volume slider sets how loud the player plays on top of the leveling: a leveled song at half volume plays at
+  half its leveled loudness. Muting keeps the slider's level and shows the slider at zero; **↑** or moving the
+  slider unmutes. A level of zero reads as muted, and turning mute off at zero goes to half. The level is remembered on
+  this device across reloads and restarts, and is not sent to the Quark.
+- A phone or tablet, and a phone-width browser window, show the mute button without a slider; the device's own
+  volume buttons set the volume.
 - A song without ReplayGain values plays as it is. A song that would need turning up plays at full volume: the
   section says leveling only turns loud songs down.
 - **Off** plays every song at the volume it was made.
@@ -424,6 +436,10 @@ other.
 values from each song's own tags (`GET /api/v1/music/gain`) and never measures loudness itself. The options are
 keyed `settings_replay_gain_<off|track|album|auto>`. When one song runs straight into the next (JN-MU-019), the
 next song's leveling applies a moment after it starts, not on its first sample.
+
+The volume slider is #6087's `MusicVolumeControl`, keyed `music_volume_slider` beside the `music_volume_mute`
+button. It shows on macOS, Windows and Linux (the apps, and a browser on those systems) at 600 dp wide or more.
+The level is this device's (`musicVolume` in its app storage) and starts at full.
 
 ---
 

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -142,8 +143,11 @@ void main() {
     if (loadTrack && tracks.isNotEmpty) {
       queue.playFrom(tracks, startTrack ?? tracks.first);
     }
+    final volume = ValueNotifier(1.0);
     final player = MusicPlayerController(
       queue: queue,
+      volume: volume,
+      setVolumeLevel: (level) async => volume.value = level,
       engine: () => engine,
       canAutoplay: () => canAutoplay,
       mediaUrl: _mediaUrl,
@@ -366,6 +370,58 @@ void main() {
       expect(setup.queue.repeat, MusicRepeatMode.off);
     });
 
+    testWidgets('↑ and ↓ turn the volume up and down 10%', (tester) async {
+      final setup = makePlayer(tester);
+      await pumpAudioPlayer(tester, setup.player);
+      setup.player.setVolume(0.5);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await pumpFrames(tester, 2);
+      expect(setup.player.volume, closeTo(0.6, 1e-9));
+
+      // Holding ↓ keeps stepping, down to 0, which reads as muted.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      for (var i = 0; i < 7; i++) {
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      }
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      await pumpFrames(tester, 2);
+      expect(setup.player.volume, 0);
+      expect(setup.player.muted, isTrue);
+
+      // Shift+↑ is not a shortcut.
+      await _sendShifted(tester, LogicalKeyboardKey.arrowUp);
+      await pumpFrames(tester, 2);
+      expect(setup.player.volume, 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await pumpFrames(tester, 2);
+      expect(setup.player.volume, closeTo(0.1, 1e-9));
+      expect(setup.player.muted, isFalse);
+    });
+
+    testWidgets('the volume slider shows on a computer, not on a phone', (
+      tester,
+    ) async {
+      final slider = find.byKey(const ValueKey('music_volume_slider'));
+      final setup = makePlayer(tester);
+
+      await pumpAudioPlayer(tester, setup.player);
+      expect(slider, findsNothing, reason: 'an Android tablet');
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        await pumpAudioPlayer(tester, setup.player);
+        expect(slider, findsOneWidget);
+        expect(find.byTooltip('Volume (↑ ↓)'), findsOneWidget);
+
+        await pumpAudioPlayer(tester, setup.player, size: narrowViewport);
+        expect(slider, findsNothing, reason: 'a narrow window');
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     testWidgets('modified browser shortcuts (Ctrl+R, Meta+S, Alt+←) ignore', (
       tester,
     ) async {
@@ -577,9 +633,12 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.keyS, character: 's');
         await tester.sendKeyEvent(LogicalKeyboardKey.keyR, character: 'r');
         await tester.sendKeyEvent(LogicalKeyboardKey.space, character: ' ');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await _sendQuestion(tester);
         await pumpFrames(tester, 2);
 
+        expect(setup.player.volume, 1);
         expect(setup.player.muted, mutedBefore);
         expect(setup.player.isPlaying, playingBefore);
         expect(setup.queue.shuffle, shuffleBefore);
