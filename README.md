@@ -192,10 +192,10 @@ make help     # all targets
 ## Docs
 
 - [Dev Onboarding](docs/dev-onboarding.md)
+- [Appliance Flashing (ODROID-N2+ & Raspberry Pi 4)](docs/appliance-flashing.md)
+- [NixOS Service](docs/nixos-service.md)
 - [Authentication](docs/auth.md)
-- [Mobile Setup](docs/mobile-setup.md)
 - [Android Release](docs/android-release.md)
-- [Raspberry Pi Setup](os/README.md)
 - [Release Process](docs/release.md)
 - [Contributing](CONTRIBUTING.md)
 
