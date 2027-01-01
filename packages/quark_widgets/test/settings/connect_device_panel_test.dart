@@ -10,6 +10,7 @@ const _info = ConnectDeviceInfo(
   address: 'https://quark.local',
   fingerprint: 'ABCD-EFGH-IJKL-MNOP',
   pairingLink: 'https://quark.local/connect?id=ABCD-EFGH-IJKL-MNOP',
+  appLink: 'quark://app/connect?h=quark.local&id=ABCD-EFGH-IJKL-MNOP',
 );
 
 Widget _panel({
@@ -18,6 +19,7 @@ Widget _panel({
   String? error,
   List<String>? log,
   String? copyUnavailableReason,
+  bool withGetApp = true,
 }) => SingleChildScrollView(
   child: ConnectDevicePanel(
     info: info,
@@ -26,6 +28,7 @@ Widget _panel({
     onRetry: () => log?.add('retry'),
     onCopy: (text) async => log?.add('copy $text'),
     copyUnavailableReason: copyUnavailableReason,
+    onGetApp: withGetApp ? () => log?.add('get app') : null,
   ),
 );
 
@@ -42,8 +45,53 @@ void main() {
     final code = tester.widget<QuarkQrCode>(
       find.byKey(const ValueKey('connect_device_qr')),
     );
-    expect(code.data, _info.pairingLink);
+    expect(code.data, _info.appLink);
     expect(find.textContaining('Don’t sign in'), findsOneWidget);
+  });
+
+  testWidgets(
+    'the code opens the app and the web link stays written out (#6091)',
+    (tester) async {
+      await pumpAt(tester, _panel());
+
+      final code = tester.widget<QuarkQrCode>(
+        find.byKey(const ValueKey('connect_device_qr')),
+      );
+      expect(code.data, startsWith('quark://app/connect?'));
+      expect(code.data, isNot(contains('c=')));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('connect_device_link')),
+          matching: find.text(_info.pairingLink),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(_info.appLink), findsNothing);
+      expect(
+        find.textContaining('Scan with the Quark app on your phone.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Get it here opens where to get the app', (tester) async {
+    final log = <String>[];
+    await pumpAt(tester, _panel(log: log));
+
+    expect(find.textContaining('No app yet?'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('connect_device_get_app')),
+    );
+    await tester.tap(find.byKey(const ValueKey('connect_device_get_app')));
+    expect(log, ['get app']);
+  });
+
+  testWidgets('leaves Get it here out without onGetApp', (tester) async {
+    await pumpAt(tester, _panel(withGetApp: false));
+
+    expect(find.byKey(const ValueKey('connect_device_get_app')), findsNothing);
+    expect(find.textContaining('No app yet?'), findsNothing);
+    expect(find.text('Scan with the Quark app on your phone.'), findsOneWidget);
   });
 
   testWidgets('copies the address, the link and the household note', (

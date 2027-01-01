@@ -38,8 +38,9 @@
 	<key>CFBundleURLTypes</key>
 	<array>
 		<!-- The QR code a signed-in browser shows to connect a phone (#2345)
-		     is a quark://app/add-quark link: the camera opens it here, and
-		     go_router routes it by its path. -->
+		     is a quark://app/add-quark link, and the one under Settings'
+		     Connect a device (#6091) a quark://app/connect link: the camera
+		     opens them here, and go_router routes them by their path. -->
 		<dict>
 			<key>CFBundleURLName</key>
 			<string>org.autobutler.quark.connect</string>

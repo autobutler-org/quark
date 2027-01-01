@@ -11002,9 +11002,11 @@ final List<GalleryEntry> registry = [
         address: 'https://quark.local',
         fingerprint: 'ABCD-EFGH-IJKL-MNOP',
         pairingLink: 'https://quark.local/connect?id=ABCD-EFGH-IJKL-MNOP',
+        appLink: 'quark://app/connect?h=quark.local&id=ABCD-EFGH-IJKL-MNOP',
       ),
       onRetry: () => log('ConnectDevicePanel.onRetry'),
       onCopy: (text) async => log('ConnectDevicePanel.onCopy($text)'),
+      onGetApp: () => log('ConnectDevicePanel.onGetApp'),
     ),
   ),
   GalleryEntry(
