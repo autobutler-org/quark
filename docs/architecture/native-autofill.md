@@ -1,5 +1,7 @@
 # Native password autofill on iOS and Android
 
+<!-- cspell:ignore Graphene vanadium cromite fennec fdroid ironfox ironfoxoss -->
+
 How Quark's mobile apps fill (and on Android, save) logins from each account's end-to-end encrypted vault
 through the operating system's native password autofill (#3592, #3594, #3595–#3602, #5486).
 
@@ -325,12 +327,12 @@ readers wipe key and plaintext buffers on every path and redact secrets from str
     site in plain words (`"Fill your <domain> login into <app>?"` or `"Fill a login into <app>?"`).
   - After decryption, it immediately wipes the 32-byte vault key and either returns a single match or opens a
     searchable password-free picker whose state clears on fill, cancel, or destroy.
-- **Browser `webDomain` allowlist (`VaultAutofillBrowsers`, #3600):**
+- **Browser `webDomain` allowlist (`VaultAutofillBrowsers`, #3600, #6054):**
   - Trusts `AssistStructure.ViewNode.webDomain` only when the requesting package is in `ALLOWED_BROWSERS`
     (Google Chrome Stable/Beta, Mozilla Firefox Stable/Beta, Brave Stable/Beta, Samsung Internet Stable/Beta,
-    Microsoft Edge, DuckDuckGo, Vivaldi) **and** its installed APK has a single active signing certificate
-    matching the pinned release SHA-256 digest (declared in `<queries>` for Android 11+ package visibility).
-    Any other package's `webDomain` is discarded.
+    Microsoft Edge, DuckDuckGo, Vivaldi, GrapheneOS Vanadium, Cromite, Fennec F-Droid, IronFox) **and** its
+    installed APK has a single active signing certificate matching the pinned release SHA-256 digest (declared in
+    `<queries>` for Android 11+ package visibility). Any other package's `webDomain` is discarded.
 - **Native Android app matching (`VaultAutofillAppMatcher`, `VaultAutofillDigitalAssetLinks`,
   `VaultAutofillAppLinksStore`, #3601):**
   - Never matches a native app on package name alone. Both `QuarkAutofillService` and `AutofillUnlockActivity`

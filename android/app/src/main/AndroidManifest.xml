@@ -204,7 +204,7 @@
          https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
-    <!-- cspell:ignore sbrowser emmx duckduckgo vivaldi -->
+    <!-- cspell:ignore sbrowser emmx duckduckgo vivaldi vanadium cromite fennec fdroid ironfox ironfoxoss -->
     <queries>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
@@ -229,5 +229,9 @@
         <package android:name="com.microsoft.emmx" />
         <package android:name="com.duckduckgo.mobile.android" />
         <package android:name="com.vivaldi.browser" />
+        <package android:name="app.vanadium.browser" />
+        <package android:name="org.cromite.cromite" />
+        <package android:name="org.mozilla.fennec_fdroid" />
+        <package android:name="org.ironfoxoss.ironfox" />
     </queries>
 </manifest>

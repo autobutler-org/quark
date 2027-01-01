@@ -1,4 +1,4 @@
-// cspell:ignore sbrowser emmx duckduckgo vivaldi ushr
+// cspell:ignore sbrowser emmx duckduckgo vivaldi vanadium cromite fennec fdroid ironfox ironfoxoss Graphene ushr
 package org.autobutler.vault
 
 import android.content.Context
@@ -66,6 +66,22 @@ object VaultAutofillBrowsers {
         // Vivaldi Browser
         "com.vivaldi.browser" to setOf(
             "e8a78544655ba8c09817f732768f5689b1662ec4b2bc5a0bc0ec138d33ca3d1e",
+        ),
+        // GrapheneOS Vanadium
+        "app.vanadium.browser" to setOf(
+            "c6adb8b83c6d4c17d292afde56fd488a51d316ff8f2c11c5410223bff8a7dbb3",
+        ),
+        // Cromite
+        "org.cromite.cromite" to setOf(
+            "633fa41d8211d6d0916a819b89668c6de92e64232da67f9d16fd81c3b7e923ff",
+        ),
+        // Fennec F-Droid
+        "org.mozilla.fennec_fdroid" to setOf(
+            "06665358efd8ba05be236a47a12cb0958d7d75dd939d77c2b31f5398537ebdc5",
+        ),
+        // IronFox
+        "org.ironfoxoss.ironfox" to setOf(
+            "c5e291b5a571f9c8cd9a9799c2c94e02ec9703948893f2ca756d67b94204f904",
         ),
     )
 
