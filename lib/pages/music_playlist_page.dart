@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/music_playlist_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_playlist.dart';
@@ -15,6 +16,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_cover.dart';
+import 'package:quark/widgets/music/music_keyboard_shortcuts.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
 import 'package:quark/widgets/music/music_playlist_header.dart';
 import 'package:quark/widgets/music/playlist_io_export_dialog_host.dart';
@@ -37,6 +39,7 @@ class MusicPlaylistPage extends StatefulWidget {
     required this.name,
     this.controller,
     this.queue,
+    this.player,
     this.onSaveBytesToFile,
     super.key,
   });
@@ -49,6 +52,9 @@ class MusicPlaylistPage extends StatefulWidget {
 
   /// The play queue used on playback; the app's own when null.
   final PlayQueueController? queue;
+
+  /// The player controlled by keyboard shortcuts; the app's own when null.
+  final MusicPlayerController? player;
 
   /// Saves exported playlist bytes; defaults to [FilesService.saveBytesToFile].
   final Future<String?> Function(Uint8List bytes, String fileName)?
@@ -232,103 +238,108 @@ class _MusicPlaylistPageState extends State<MusicPlaylistPage>
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    return ListenableBuilder(
-      listenable: _controller,
-      builder: (context, _) {
-        final playlist = _controller.playlist;
-        final tracks = _controller.tracks;
-        final playable = _controller.playableTracks;
-        return QuarkPageScaffold(
-          title: _controller.name,
-          icon: QuarkIcons.queue_music,
-          onRefresh: manualRefresh,
-          isRefreshing: isRefreshing,
-          actions: [
-            QuarkBarIconButton(
-              key: const ValueKey('music_back'),
-              icon: QuarkIcons.arrow_back,
-              tooltip: 'Back to playlists',
-              onPressed: () =>
-                  context.go(AppRoutes.musicTab(MusicTab.playlists)),
-            ),
-          ],
-          drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
-          body: RefreshIndicator(
+    return MusicKeyboardShortcuts(
+      player: widget.player,
+      child: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) {
+          final playlist = _controller.playlist;
+          final tracks = _controller.tracks;
+          final playable = _controller.playableTracks;
+          return QuarkPageScaffold(
+            title: _controller.name,
+            icon: QuarkIcons.queue_music,
             onRefresh: manualRefresh,
-            child: MusicLoadState(
-              loading: isInitialLoad && playlist == null,
-              error: _controller.error,
-              action: 'load the playlist',
-              onRetry: manualRefresh,
-              child: playlist == null
-                  ? const SizedBox.shrink()
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        MusicPlaylistHeader(
-                          playlist: playlist,
-                          onPlay: playable.isEmpty ? null : _playAll,
-                          onExport: _export,
-                          onRename: _rename,
-                          onDelete: _delete,
-                          disabled: _controller.isSaving,
-                        ),
-                        const Divider(height: 1),
-                        Expanded(
-                          child: tracks.isEmpty
-                              ? ListView(
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  children: [
-                                    Padding(
-                                      padding: EdgeInsets.all(tokens.spacingXl),
-                                      child: Text(
-                                        'No songs in this playlist yet. Add '
-                                        'songs from your library.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: tokens.mutedForeground,
+            isRefreshing: isRefreshing,
+            actions: [
+              QuarkBarIconButton(
+                key: const ValueKey('music_back'),
+                icon: QuarkIcons.arrow_back,
+                tooltip: 'Back to playlists',
+                onPressed: () =>
+                    context.go(AppRoutes.musicTab(MusicTab.playlists)),
+              ),
+            ],
+            drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
+            body: RefreshIndicator(
+              onRefresh: manualRefresh,
+              child: MusicLoadState(
+                loading: isInitialLoad && playlist == null,
+                error: _controller.error,
+                action: 'load the playlist',
+                onRetry: manualRefresh,
+                child: playlist == null
+                    ? const SizedBox.shrink()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          MusicPlaylistHeader(
+                            playlist: playlist,
+                            onPlay: playable.isEmpty ? null : _playAll,
+                            onExport: _export,
+                            onRename: _rename,
+                            onDelete: _delete,
+                            disabled: _controller.isSaving,
+                          ),
+                          const Divider(height: 1),
+                          Expanded(
+                            child: tracks.isEmpty
+                                ? ListView(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    children: [
+                                      Padding(
+                                        padding: EdgeInsets.all(
+                                          tokens.spacingXl,
+                                        ),
+                                        child: Text(
+                                          'No songs in this playlist yet. Add '
+                                          'songs from your library.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: tokens.mutedForeground,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                )
-                              : ReorderableListView.builder(
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  buildDefaultDragHandles: false,
-                                  itemCount: tracks.length,
-                                  onReorderItem: _reorder,
-                                  itemBuilder: (context, index) {
-                                    final entry = tracks[index];
-                                    return PlaylistTrackTile(
-                                      key: ValueKey(
-                                        'playlist_row_${index}_${entry.serial}_${entry.relPath}',
-                                      ),
-                                      item: _trackItem(entry),
-                                      index: index,
-                                      missing: entry.missing,
-                                      coverBuilder:
-                                          !entry.missing && entry.hasCover
-                                          ? MusicCover.builder(
-                                              entry.relPath,
-                                              entry.serial,
-                                            )
-                                          : null,
-                                      onTap: entry.missing
-                                          ? null
-                                          : (_) => _playEntry(index, entry),
-                                      onRemove: () => _removeAt(index),
-                                    );
-                                  },
-                                ),
-                        ),
-                      ],
-                    ),
+                                    ],
+                                  )
+                                : ReorderableListView.builder(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    buildDefaultDragHandles: false,
+                                    itemCount: tracks.length,
+                                    onReorderItem: _reorder,
+                                    itemBuilder: (context, index) {
+                                      final entry = tracks[index];
+                                      return PlaylistTrackTile(
+                                        key: ValueKey(
+                                          'playlist_row_${index}_${entry.serial}_${entry.relPath}',
+                                        ),
+                                        item: _trackItem(entry),
+                                        index: index,
+                                        missing: entry.missing,
+                                        coverBuilder:
+                                            !entry.missing && entry.hasCover
+                                            ? MusicCover.builder(
+                                                entry.relPath,
+                                                entry.serial,
+                                              )
+                                            : null,
+                                        onTap: entry.missing
+                                            ? null
+                                            : (_) => _playEntry(index, entry),
+                                        onRemove: () => _removeAt(index),
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
+                      ),
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

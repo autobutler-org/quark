@@ -183,6 +183,9 @@ class MusicPlayerController extends ChangeNotifier {
   /// starts from the top instead.
   static const resumeWait = Duration(seconds: 2);
 
+  /// How far back and forward music's ten-second seek goes.
+  static const musicSeekBy = Duration(seconds: 10);
+
   /// How far back and forward long audio's skip buttons go.
   static const skipBackBy = Duration(seconds: 15);
   static const skipForwardBy = Duration(seconds: 30);
@@ -664,6 +667,14 @@ class MusicPlayerController extends ChangeNotifier {
 
   /// Moves playback [skipForwardBy] on, no further than the end.
   void skipForward() => _seekBy(skipForwardBy);
+
+  /// Moves playback back by [skipBackBy] for long audio or [musicSeekBy] for
+  /// music, no further than the start.
+  void seekBack() => _seekBy(-(isLongAudio ? skipBackBy : musicSeekBy));
+
+  /// Moves playback forward by [skipForwardBy] for long audio or [musicSeekBy]
+  /// for music, no further than the end.
+  void seekForward() => _seekBy(isLongAudio ? skipForwardBy : musicSeekBy);
 
   void _seekBy(Duration delta) {
     if (_audiobook != null && _audiobook!.isFolder) {

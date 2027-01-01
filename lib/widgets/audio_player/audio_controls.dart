@@ -172,7 +172,7 @@ class _AudioControlsState extends State<AudioControls> {
               children: [
                 if (widget.showSeekButtons) ...[
                   IconButton(
-                    tooltip: 'Back 10 seconds',
+                    tooltip: 'Back 10 seconds (←)',
                     onPressed: () => _seekBy(const Duration(seconds: -10)),
                     icon: const Icon(QuarkIcons.replay_10),
                     iconSize: 28,
@@ -180,7 +180,7 @@ class _AudioControlsState extends State<AudioControls> {
                   const SizedBox(width: 12),
                 ],
                 IconButton.filled(
-                  tooltip: isPlaying ? 'Pause' : 'Play',
+                  tooltip: isPlaying ? 'Pause (Space)' : 'Play (Space)',
                   onPressed: widget.onTogglePlay,
                   icon: Icon(
                     isPlaying ? QuarkIcons.pause : QuarkIcons.play_arrow,
@@ -196,7 +196,7 @@ class _AudioControlsState extends State<AudioControls> {
                 if (widget.showSeekButtons) ...[
                   const SizedBox(width: 12),
                   IconButton(
-                    tooltip: 'Forward 10 seconds',
+                    tooltip: 'Forward 10 seconds (→)',
                     onPressed: () => _seekBy(const Duration(seconds: 10)),
                     icon: const Icon(QuarkIcons.forward_10),
                     iconSize: 28,
@@ -209,7 +209,7 @@ class _AudioControlsState extends State<AudioControls> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
-                  tooltip: isMuted ? 'Unmute' : 'Mute',
+                  tooltip: isMuted ? 'Unmute (M)' : 'Mute (M)',
                   onPressed: widget.onToggleMute,
                   icon: Icon(
                     isMuted ? QuarkIcons.volume_off : QuarkIcons.volume_up,

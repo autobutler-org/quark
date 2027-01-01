@@ -26,7 +26,9 @@ class MusicSkipButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final seconds = by.inSeconds;
     return IconButton(
-      tooltip: forward ? 'Forward $seconds seconds' : 'Back $seconds seconds',
+      tooltip: forward
+          ? 'Forward $seconds seconds (→)'
+          : 'Back $seconds seconds (←)',
       onPressed: onPressed,
       iconSize: 32,
       icon: Stack(

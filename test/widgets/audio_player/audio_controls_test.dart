@@ -45,10 +45,10 @@ void main() {
     await pumpControls(tester, playing: false, muted: false);
 
     for (final name in const [
-      'Back 10 seconds',
-      'Play',
-      'Forward 10 seconds',
-      'Mute',
+      'Back 10 seconds (←)',
+      'Play (Space)',
+      'Forward 10 seconds (→)',
+      'Mute (M)',
     ]) {
       expect(find.byTooltip(name), findsOneWidget, reason: name);
     }
@@ -59,10 +59,10 @@ void main() {
   testWidgets('play and mute are named for what they do next', (tester) async {
     await pumpControls(tester, playing: true, muted: true);
 
-    expect(find.byTooltip('Pause'), findsOneWidget);
-    expect(find.byTooltip('Play'), findsNothing);
-    expect(find.byTooltip('Unmute'), findsOneWidget);
-    expect(find.byTooltip('Mute'), findsNothing);
+    expect(find.byTooltip('Pause (Space)'), findsOneWidget);
+    expect(find.byTooltip('Play (Space)'), findsNothing);
+    expect(find.byTooltip('Unmute (M)'), findsOneWidget);
+    expect(find.byTooltip('Mute (M)'), findsNothing);
   });
 
   testWidgets('the named seek buttons move ten seconds each way', (
@@ -70,8 +70,8 @@ void main() {
   ) async {
     final engine = await pumpControls(tester, playing: false, muted: false);
 
-    await tester.tap(find.byTooltip('Back 10 seconds'));
-    await tester.tap(find.byTooltip('Forward 10 seconds'));
+    await tester.tap(find.byTooltip('Back 10 seconds (←)'));
+    await tester.tap(find.byTooltip('Forward 10 seconds (→)'));
 
     expect(engine.seeks.first, const Duration(seconds: 20));
     expect(engine.seeks, hasLength(2));

@@ -129,7 +129,7 @@ class MusicCompactPlaybackBar extends StatelessWidget {
               children: [
                 IconButton(
                   key: const ValueKey('music_queue_previous'),
-                  tooltip: 'Previous',
+                  tooltip: 'Previous (Shift+←)',
                   iconSize: 28,
                   icon: const Icon(QuarkIcons.skip_previous),
                   onPressed: onPrevious,
@@ -137,7 +137,7 @@ class MusicCompactPlaybackBar extends StatelessWidget {
                 SizedBox(width: tokens.spacingMd),
                 IconButton.filled(
                   key: const ValueKey('music_compact_play'),
-                  tooltip: isPlaying ? 'Pause' : 'Play',
+                  tooltip: isPlaying ? 'Pause (Space)' : 'Play (Space)',
                   onPressed: onTogglePlay,
                   icon: Icon(
                     isPlaying ? QuarkIcons.pause : QuarkIcons.play_arrow,
@@ -155,7 +155,7 @@ class MusicCompactPlaybackBar extends StatelessWidget {
                 SizedBox(width: tokens.spacingMd),
                 IconButton(
                   key: const ValueKey('music_queue_next'),
-                  tooltip: 'Next',
+                  tooltip: 'Next (Shift+→)',
                   iconSize: 28,
                   icon: const Icon(QuarkIcons.skip_next),
                   onPressed: onNext,

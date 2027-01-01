@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_album.dart';
@@ -17,6 +18,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
+import 'package:quark/widgets/music/music_keyboard_shortcuts.dart';
 import 'package:quark/widgets/music/music_library_body.dart';
 import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark/widgets/music/playlist_io_actions.dart';
@@ -39,6 +41,7 @@ class MusicPage extends StatefulWidget {
     this.tab = MusicTab.songs,
     this.onTabSelected,
     this.controller,
+    this.player,
     this.onPickPlaylistFile,
     this.onSaveBytesToFile,
     super.key,
@@ -52,6 +55,9 @@ class MusicPage extends StatefulWidget {
 
   /// The page's state; the real services when null.
   final MusicController? controller;
+
+  /// The player controlled by keyboard shortcuts; the app's own when null.
+  final MusicPlayerController? player;
 
   /// Picks a playlist file to import; defaults to [pickPlaylistFile].
   final Future<PickedPlaylistFile?> Function()? onPickPlaylistFile;
@@ -366,55 +372,59 @@ class _MusicPageState extends State<MusicPage>
 
   @override
   Widget build(BuildContext context) {
-    return QuarkPageScaffold(
-      title: 'Music',
-      icon: QuarkIcons.music_note,
-      onRefresh: manualRefresh,
-      isRefreshing: isRefreshing,
-      drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
-      // A phone's bar has no refresh button, so the lists pull to refresh
-      // (#4150). They sit in a tab view, one scrollable deeper than the
-      // indicator listens by default.
-      body: RefreshIndicator(
+    return MusicKeyboardShortcuts(
+      player: widget.player,
+      child: QuarkPageScaffold(
+        title: 'Music',
+        icon: QuarkIcons.music_note,
         onRefresh: manualRefresh,
-        notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
-        child: ListenableBuilder(
-          listenable: _controller,
-          builder: (context, _) => MusicLibraryBody(
-            controller: _controller,
-            loading: isInitialLoad && _controller.status == null,
-            tab: widget.tab,
-            searchController: _search,
-            onTabSelected: _selectTab,
-            onRetry: manualRefresh,
-            onTrackTap: _play,
-            onEditTrackInfo: _editTrackInfo,
-            onHistoryTrackTap: (track, queue) => _play(
-              track,
-              queue: queue,
-              source: const MusicQueueSource(
-                kind: MusicQueueContextKind.history,
-                title: 'Recently played',
+        isRefreshing: isRefreshing,
+        drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
+        // A phone's bar has no refresh button, so the lists pull to refresh
+        // (#4150). They sit in a tab view, one scrollable deeper than the
+        // indicator listens by default.
+        body: RefreshIndicator(
+          onRefresh: manualRefresh,
+          notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
+          child: ListenableBuilder(
+            listenable: _controller,
+            builder: (context, _) => MusicLibraryBody(
+              controller: _controller,
+              loading: isInitialLoad && _controller.status == null,
+              tab: widget.tab,
+              searchController: _search,
+              onTabSelected: _selectTab,
+              onRetry: manualRefresh,
+              onTrackTap: _play,
+              onEditTrackInfo: _editTrackInfo,
+              onHistoryTrackTap: (track, queue) => _play(
+                track,
+                queue: queue,
+                source: const MusicQueueSource(
+                  kind: MusicQueueContextKind.history,
+                  title: 'Recently played',
+                ),
               ),
+              onAlbumTap: (key) => context.go(AppRoutes.musicAlbum(key)),
+              onEditAlbumInfo: _editAlbumInfo,
+              onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),
+              onGenreTap: _filterGenre,
+              onClearGenre: () => _controller.filterGenre(null),
+              onPlaylistTap: _openPlaylist,
+              onCreatePlaylist: _createPlaylist,
+              onCreateSmartPlaylist: _createSmartPlaylist,
+              onEditSmartPlaylist: _editSmartPlaylist,
+              onImportPlaylist: _importPlaylist,
+              onExportPlaylist: _exportPlaylist,
+              onRenamePlaylist: _renamePlaylist,
+              onDeletePlaylist: _deletePlaylist,
+              onAddTrackToPlaylist: _addTrackToPlaylist,
+              onAddAlbumToPlaylist: _addAlbumToPlaylist,
+              onComposerTap: (name) =>
+                  context.go(AppRoutes.musicComposer(name)),
+              onWorkTap: (workKey) => context.go(AppRoutes.musicWork(workKey)),
+              onScan: AppSettings.instance.isAdmin.value ? _scan : null,
             ),
-            onAlbumTap: (key) => context.go(AppRoutes.musicAlbum(key)),
-            onEditAlbumInfo: _editAlbumInfo,
-            onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),
-            onGenreTap: _filterGenre,
-            onClearGenre: () => _controller.filterGenre(null),
-            onPlaylistTap: _openPlaylist,
-            onCreatePlaylist: _createPlaylist,
-            onCreateSmartPlaylist: _createSmartPlaylist,
-            onEditSmartPlaylist: _editSmartPlaylist,
-            onImportPlaylist: _importPlaylist,
-            onExportPlaylist: _exportPlaylist,
-            onRenamePlaylist: _renamePlaylist,
-            onDeletePlaylist: _deletePlaylist,
-            onAddTrackToPlaylist: _addTrackToPlaylist,
-            onAddAlbumToPlaylist: _addAlbumToPlaylist,
-            onComposerTap: (name) => context.go(AppRoutes.musicComposer(name)),
-            onWorkTap: (workKey) => context.go(AppRoutes.musicWork(workKey)),
-            onScan: AppSettings.instance.isAdmin.value ? _scan : null,
           ),
         ),
       ),
