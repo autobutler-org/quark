@@ -6,9 +6,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// The Books bar's switch between the grid of covers and the list.
 ///
 /// A wide bar shows both choices as a [QuarkBarSegmentedToggle], as Files
-/// does. A phone's bar has no room for the words, so it shows one button
-/// that switches to the other view, its glyph and tooltip naming where it
-/// goes.
+/// does. Below [QuarkBarChip.compactBreakpoint], where the bar has no room
+/// for the words, it shows one button that switches to the other view, its
+/// glyph and tooltip naming where it goes.
 ///
 /// Key prefixes: `bar_segment_grid` and `bar_segment_list` on the wide
 /// toggle, and `books_view_toggle` on the phone's button.
@@ -24,7 +24,7 @@ class BooksViewToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (QuarkAppBar.isCompact(context)) {
+    if (QuarkBarChip.isCompact(context)) {
       final grid = view == BookView.grid;
       return QuarkBarIconButton(
         key: const ValueKey('books_view_toggle'),

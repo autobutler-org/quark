@@ -9,8 +9,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///
 /// Duplicates used to be a copy icon in the top row whose only name was a
 /// hover tooltip, which a touch screen never shows. Here it is a chip reading
-/// "Duplicates", and below `QuarkAppBarBottom.collapseBreakpoint` a menu
-/// labeled "Tools" holding it, so the word is on screen at every width.
+/// "Duplicates", and below [collapseBreakpoint] a menu labeled "Tools"
+/// holding it, so the word is on screen at every width.
 ///
 /// On a phone the library sidebar is not on screen (#4149), so the page
 /// passes [onPickLibrary] and [onGridSize]. The title becomes a chip that
@@ -137,6 +137,11 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
   static const _locationsTooltip = 'See where your photos were taken';
   static const _trashTooltip = 'See deleted files and get them back';
 
+  /// The width below which the tool chips fold into the Tools menu. With six
+  /// tool chips beside Upload and Search, the default `860pt` breakpoint
+  /// squeezes the title at `951pt` (#6046).
+  static const double collapseBreakpoint = 1100;
+
   @override
   Size get preferredSize => const Size.fromHeight(QuarkAppBarBottom.height);
 
@@ -156,6 +161,7 @@ class PhotosBarBottom extends StatelessWidget implements PreferredSizeWidget {
     final onGridSize = this.onGridSize;
     final onUploadToDevice = this.onUploadToDevice;
     return QuarkAppBarBottom(
+      collapseBelow: collapseBreakpoint,
       lead: Align(
         alignment: Alignment.centerLeft,
         child: onPickLibrary == null

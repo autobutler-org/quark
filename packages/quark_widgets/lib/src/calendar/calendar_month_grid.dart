@@ -130,6 +130,10 @@ class CalendarMonthGrid extends StatelessWidget {
   /// Below this width per column, cells draw dense.
   static const double denseColumnWidth = 90;
 
+  /// Below this height per week row, cells draw dense: a shorter row has no
+  /// room for an event bar or overflow line under the date number (#6046).
+  static const double denseRowHeight = 56;
+
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
@@ -149,7 +153,15 @@ class CalendarMonthGrid extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final dense = constraints.maxWidth / 7 < denseColumnWidth;
+        const headingEstimate = 33.0;
+        const emptyNoticeEstimate = 76.0;
+        final availableRowsHeight =
+            constraints.maxHeight -
+            headingEstimate -
+            (empty ? emptyNoticeEstimate : 0);
+        final dense =
+            constraints.maxWidth / 7 < denseColumnWidth ||
+            availableRowsHeight / rows < denseRowHeight;
         final grid = Column(
           children: [
             Container(

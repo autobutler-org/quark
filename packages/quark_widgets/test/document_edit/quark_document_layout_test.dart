@@ -96,4 +96,21 @@ void main() {
     );
     expect(QuarkDocumentLayout.compactBodyFontSize, greaterThanOrEqualTo(16));
   });
+
+  // #6046: on a short wide viewport (such as 678x466 landscape with toolbar,
+  // find bar, and on-screen keyboard open), the status strip hides and vertical
+  // card padding tightens so the editor keeps usable typing height.
+  testWidgets('a short wide viewport yields card padding and status strip to '
+      'keep editor height', (tester) async {
+    await pumpAt(tester, layout(), size: const Size(678, 220));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('toolbar')), findsOneWidget);
+    expect(find.byKey(const ValueKey('find')), findsOneWidget);
+    expect(find.byKey(const ValueKey('status')), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('editor'))).height,
+      greaterThanOrEqualTo(100),
+    );
+  });
 }

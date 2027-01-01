@@ -53,6 +53,12 @@ class QuarkDocumentLayout extends StatelessWidget {
   /// The widest the page card grows on a wide screen.
   static const double maxPageWidth = 900;
 
+  /// Below this height for the wide page area — such as a short landscape
+  /// screen with the find bar and software keyboard open — the card's outer
+  /// top gap, deep vertical padding, and status strip give way so the page
+  /// keeps usable typing height (#6046).
+  static const double shortHeightBreakpoint = 220;
+
   /// Whether a layout in [context] is the phone one.
   static bool isCompact(BuildContext context) => QuarkAppBar.isCompact(context);
 
@@ -90,7 +96,7 @@ class QuarkDocumentLayout extends StatelessWidget {
     final findBar = this.findBar;
     final statusBar = this.statusBar;
     final formatBar = this.formatBar;
-    final surface = DecoratedBox(
+    Widget buildSurface({required bool shortWide}) => DecoratedBox(
       key: const ValueKey('document_layout_page'),
       decoration: compact
           ? BoxDecoration(color: pageColor)
@@ -107,7 +113,10 @@ class QuarkDocumentLayout extends StatelessWidget {
                 compactSidePadding,
                 0,
               )
-            : const EdgeInsets.fromLTRB(40, 24, 40, 24),
+            : EdgeInsets.symmetric(
+                horizontal: 40,
+                vertical: shortWide ? 8 : 24,
+              ),
         child: page,
       ),
     );
@@ -118,22 +127,35 @@ class QuarkDocumentLayout extends StatelessWidget {
         ?findBar,
         Expanded(
           child: compact
-              ? surface
-              : Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: maxPageWidth),
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-                            child: surface,
-                          ),
+              ? buildSurface(shortWide: false)
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final shortWide =
+                        constraints.maxHeight < shortHeightBreakpoint;
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: maxPageWidth,
                         ),
-                        ?statusBar,
-                      ],
-                    ),
-                  ),
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  24,
+                                  shortWide ? 4 : 16,
+                                  24,
+                                  0,
+                                ),
+                                child: buildSurface(shortWide: shortWide),
+                              ),
+                            ),
+                            if (!shortWide) ?statusBar,
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
         ),
         if (compact && formatBar != null) formatBar,

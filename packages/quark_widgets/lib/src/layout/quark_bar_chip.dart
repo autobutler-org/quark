@@ -23,12 +23,14 @@ import 'quark_bar_icon_button.dart';
 /// A null [onPressed] renders it disabled. [isBusy] swaps the glyph for a
 /// spinner and refuses taps, for an action that is already running.
 ///
-/// On a phone — a viewport narrower than [compactBreakpoint] — a chip gives
-/// its label up to its tooltip and renders as a [QuarkBarIconButton], so a bar
-/// with a create action still fits in 360 pixels without dropping it. The
-/// [active] tint does not survive that; a toggle whose state matters on a
-/// phone belongs in a menu. [keepLabel] opts out, for the one chip whose word
-/// is the point, such as the label on a collapsed menu.
+/// Narrower than [compactBreakpoint] — phones and narrow landscape or inner
+/// foldable viewports where the wide bar's refresh and app-wide controls
+/// leave no room for words — a chip gives its label up to its tooltip and
+/// renders as a [QuarkBarIconButton], so a bar with a create action still
+/// fits without dropping it. The [active] tint does not survive that; a
+/// toggle whose state matters on a narrow bar belongs in a menu. [keepLabel]
+/// opts out, for the one chip whose word is the point, such as the label on
+/// a collapsed menu.
 ///
 /// Key prefixes: none of its own. Every bar action passes its own `key`.
 ///
@@ -56,7 +58,15 @@ class QuarkBarChip extends StatelessWidget {
   });
 
   /// The viewport width below which a chip renders icon-only.
-  static const double compactBreakpoint = 600;
+  ///
+  /// Wider than `QuarkAppBar.compactBreakpoint` (`600`), where the refresh
+  /// slot and app-wide controls join the bar and leave narrow wide-bars
+  /// (`669–678pt`) room for glyphs rather than words (#6046).
+  static const double compactBreakpoint = 760;
+
+  /// Whether a chip in [context] drops its label, below [compactBreakpoint].
+  static bool isCompact(BuildContext context) =>
+      MediaQuery.sizeOf(context).width < compactBreakpoint;
 
   /// The glyph, from `QuarkIcons`.
   final IconData icon;
@@ -93,7 +103,7 @@ class QuarkBarChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!keepLabel && MediaQuery.sizeOf(context).width < compactBreakpoint) {
+    if (!keepLabel && isCompact(context)) {
       return QuarkBarIconButton(
         icon: icon,
         tooltip: tooltip ?? label,
