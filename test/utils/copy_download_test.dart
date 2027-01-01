@@ -1,4 +1,9 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/models/copy_format.dart';
@@ -12,6 +17,9 @@ import 'package:quark/widgets/file_browser/file_browser_view.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/app_settings.dart';
+import '../support/fake_file_picker_platform.dart';
+import '../support/fake_quark_http.dart';
 import '../support/secure_storage.dart';
 
 /// #5875: a download is a file other apps open, with no question first and a
@@ -25,6 +33,7 @@ void main() {
   /// What the next saves do instead of landing.
   Object? failure;
   var canceled = false;
+  var pdfShowsAll = true;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -32,10 +41,18 @@ void main() {
     saves = [];
     failure = null;
     canceled = false;
-    downloadedPdfShowsAll = (path, {serial}) async => true;
+    pdfShowsAll = true;
     saveDownloadedCopy =
-        (path, {serial, required fileName, CopyFormat? format}) async {
+        (
+          path, {
+          serial,
+          required fileName,
+          CopyFormat? format,
+          document,
+          onPdfChecked,
+        }) async {
           saves.add('${serial ?? ''}:$path > $fileName (${format?.name})');
+          if (format == CopyFormat.pdf) onPdfChecked?.call(pdfShowsAll);
           if (failure case final failure?) throw failure;
           return canceled ? null : (savedAt: '/me', locationKept: false);
         };
@@ -43,7 +60,6 @@ void main() {
 
   tearDown(() {
     saveDownloadedCopy = FilesService.saveCopy;
-    downloadedPdfShowsAll = FilesService.pdfShowsAll;
   });
 
   Future<void> pump(
@@ -132,7 +148,7 @@ void main() {
   });
 
   testWidgets('a PDF that cannot show every character says so', (tester) async {
-    downloadedPdfShowsAll = (path, {serial}) async => false;
+    pdfShowsAll = false;
     await pump(tester, (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null));
     await go(tester);
     expect(find.text('Saved as Word'), findsOneWidget);
@@ -198,5 +214,99 @@ void main() {
     await go(tester);
     expect(saves, hasLength(2));
     expect(saves.toSet().single, endsWith('a/Trip.qdoc > Trip.docx (word)'));
+  });
+
+  group('online PDF download (#6036)', () {
+    useFakeQuark();
+
+    late Directory saveDir;
+    late FakeFilePickerPlatform picker;
+    late FilePickerPlatform previousPicker;
+    late int downloads;
+    late String qdocText;
+
+    setUp(() async {
+      saveDir = Directory.systemTemp.createTempSync('copy_download_pdf');
+      previousPicker = FilePickerPlatform.instance;
+      picker = FakeFilePickerPlatform(saveDir);
+      FilePickerPlatform.instance = picker;
+      saveDownloadedCopy = FilesService.saveCopy;
+      await useTestAppSettings(
+        hosts: [HostEntry(name: 'Test', hostAddress: 'http://localhost:8080')],
+        sessionToken: 'a-token',
+        mockStorage: false,
+      );
+      addTearDown(() => AppSettings.instance.setSessionToken(null));
+      await AppSettings.instance.setDownloadFormat('Trip.qdoc', CopyFormat.pdf);
+      downloads = 0;
+      qdocText = 'Hello world';
+      answerWith((request) {
+        if (request.url.path.endsWith('/files/download')) {
+          downloads++;
+          expect(request.url.queryParameters['filePath'], 'a/Trip.qdoc');
+          expect(request.url.queryParameters['serial'], 'usb1');
+          return http.Response.bytes(
+            utf8.encode(
+              jsonEncode({
+                'ops': [
+                  {'insert': '$qdocText\n'},
+                ],
+              }),
+            ),
+            200,
+          );
+        }
+        return http.Response('', 404);
+      });
+    });
+
+    tearDown(() {
+      FilePickerPlatform.instance = previousPicker;
+      if (saveDir.existsSync()) saveDir.deleteSync(recursive: true);
+    });
+
+    testWidgets('fetches the .qdoc only once when saving a PDF', (
+      tester,
+    ) async {
+      late Future<void> pending;
+      await pump(tester, (c) {
+        pending = downloadCopy(c, path: 'a/Trip.qdoc', serial: 'usb1');
+        return pending;
+      });
+      final (name, bytes) = (await tester.runAsync(() async {
+        await tester.tap(find.text('go'));
+        await pending;
+        return picker.saved().timeout(const Duration(seconds: 5));
+      }))!;
+      await tester.pumpAndSettle();
+
+      expect(downloads, 1);
+      expect(name, 'Trip.pdf');
+      expect(ascii.decode(bytes.sublist(0, 5)), '%PDF-');
+      expect(find.text('Saved as PDF'), findsOneWidget);
+    });
+
+    testWidgets(
+      'warns about unsupported PDF characters in a single .qdoc fetch',
+      (tester) async {
+        qdocText = 'Dinner 中文';
+        late Future<void> pending;
+        await pump(tester, (c) {
+          pending = downloadCopy(c, path: 'a/Trip.qdoc', serial: 'usb1');
+          return pending;
+        });
+        await tester.runAsync(() async {
+          await tester.tap(find.text('go'));
+          await pending;
+        });
+        await tester.pumpAndSettle();
+
+        expect(downloads, 1);
+        expect(
+          find.text('Saved as PDF, but some characters won’t show in it'),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

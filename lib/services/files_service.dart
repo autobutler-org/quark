@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Directory, File;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_quill/flutter_quill.dart' show Document;
 import 'package:http/http.dart' as http;
 import 'package:quark/controllers/document_draft_controller.dart';
 import 'package:quark/models/cleanup_queue.dart';
@@ -1354,8 +1355,10 @@ class FilesService with AuthenticatedService {
   /// Saves a copy of the file at [filePath] in [format] under [fileName], or
   /// as [saveFile] does with none. Null when the save was canceled.
   ///
-  /// The copy is of the file as last saved, so a caller with unsaved edits
-  /// saves them first.
+  /// A PDF uses [document] when the editor already holds it in memory (#6036),
+  /// or fetches [filePath] once and reports through [onPdfChecked] whether the
+  /// PDF shows every character (#5886). Every other format is built from the
+  /// file as last saved, so a caller with unsaved edits saves them first.
   ///
   /// api: GET /api/v1/files/export/docx
   /// api: GET /api/v1/files/export/pptx
@@ -1366,21 +1369,28 @@ class FilesService with AuthenticatedService {
     String? serial,
     required String fileName,
     CopyFormat? format,
+    Document? document,
+    void Function(bool showsAll)? onPdfChecked,
   }) async {
     if (format == null || format == CopyFormat.quark) {
       return saveFile(filePath, serial: serial, fileName: fileName);
     }
-    final savedAt = format == CopyFormat.pdf
-        ? await saveBytesToFile(
-            await _documentPdf(filePath, serial: serial),
-            fileName,
-          )
-        : await _saveExport(
-            filePath,
-            serial: serial,
-            fileName: fileName,
-            endpoint: _exportEndpoint(format),
-          );
+    if (format == CopyFormat.pdf) {
+      final (:pdf, :showsAll) = await _documentPdf(
+        filePath,
+        serial: serial,
+        document: document,
+      );
+      onPdfChecked?.call(showsAll);
+      final savedAt = await saveBytesToFile(pdf, fileName);
+      return savedAt == null ? null : (savedAt: savedAt, locationKept: false);
+    }
+    final savedAt = await _saveExport(
+      filePath,
+      serial: serial,
+      fileName: fileName,
+      endpoint: _exportEndpoint(format),
+    );
     return savedAt == null ? null : (savedAt: savedAt, locationKept: false);
   }
 
@@ -1398,17 +1408,24 @@ class FilesService with AuthenticatedService {
     return pdfShowsAllOf(documentFromBytes(bytes ?? Uint8List(0)));
   }
 
-  /// The document at [filePath] as a PDF, built here from the file as saved.
+  /// [document] — or the `.qdoc` stored at [filePath] when [document] is null —
+  /// as a PDF, along with whether the PDF shows every character of it.
   ///
   /// api: none
-  static Future<Uint8List> _documentPdf(
+  static Future<({Uint8List pdf, bool showsAll})> _documentPdf(
     String filePath, {
     String? serial,
+    Document? document,
   }) async {
-    final bytes = await downloadFileBytes(filePath, serial: serial);
-    final pdf = await documentPdf(documentFromBytes(bytes ?? Uint8List(0)));
+    final resolved =
+        document ??
+        documentFromBytes(
+          await downloadFileBytes(filePath, serial: serial) ?? Uint8List(0),
+        );
+    final showsAll = await pdfShowsAllOf(resolved);
+    final pdf = await documentPdf(resolved);
     if (pdf == null) throw Exception('No PDF came of $filePath');
-    return pdf;
+    return (pdf: pdf, showsAll: showsAll);
   }
 
   /// Saves what [endpoint] exports the file at [filePath] as, under
@@ -1511,7 +1528,7 @@ class FilesService with AuthenticatedService {
     void Function(int received, int? total)? onProgress,
   }) async {
     if (format == CopyFormat.pdf) {
-      final pdf = await _documentPdf(filePath, serial: serial);
+      final (:pdf, showsAll: _) = await _documentPdf(filePath, serial: serial);
       if (kIsWeb) {
         final url = await web_download.holdAsBlob(Stream.value(pdf));
         return SendableCopy(
