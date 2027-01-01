@@ -221,6 +221,9 @@ func hostWalkDir(
 
 	return filepath.WalkDir(walkRoot, func(walkedPath string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			if storageutil.IsDeviceIO(err) {
+				return err
+			}
 			// An unreadable subdirectory must not abort the whole listing —
 			// skip it and keep walking the rest of the tree.
 			if entry != nil && entry.IsDir() {

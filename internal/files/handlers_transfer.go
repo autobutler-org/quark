@@ -601,7 +601,7 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 		if len(written.Written) == 0 {
 			return appErr.resp
 		}
-		return uploadFailed(appErr.resp, written.Written)
+		return uploadFailed(c, appErr.resp, written.Written)
 	}
 	var failed *serverutil.Response
 	switch {
@@ -617,7 +617,7 @@ func (r *router) uploadFilesNested(c *gin.Context, rootDir string) *serverutil.R
 	default:
 		failed = serverutil.InternalServerError(err)
 	}
-	return uploadFailed(failed, written.Written)
+	return uploadFailed(c, failed, written.Written)
 }
 
 func (r *router) createUploadSession(c *gin.Context) *serverutil.Response {

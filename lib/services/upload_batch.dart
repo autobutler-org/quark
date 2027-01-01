@@ -26,9 +26,18 @@ class UploadBatchFailure extends ApiException {
   String toString() => '${super.toString()} (landed ${landed.length})';
 }
 
+class _DriveNotRespondingBatchFailure extends UploadBatchFailure
+    implements DriveNotResponding {
+  const _DriveNotRespondingBatchFailure(
+    super.statusCode,
+    super.landed, [
+    super.context,
+  ]);
+}
+
 /// Throws what a refused upload answered with [statusCode] and [body]: an
-/// [UploadBatchFailure] when the body names the files that landed, a plain
-/// [ApiException] from a Quark too old to say.
+/// [UploadBatchFailure] when the body names the files that landed, and
+/// otherwise what [throwFileApiError] throws.
 Never throwUploadFailure(int statusCode, String body, String context) {
   Object? decoded;
   try {
@@ -38,13 +47,13 @@ Never throwUploadFailure(int statusCode, String body, String context) {
   }
   final landed = decoded is Map<String, dynamic> ? decoded['landed'] : null;
   if (landed is List) {
-    throw UploadBatchFailure(
-      statusCode,
-      landed.whereType<String>().toList(),
-      context,
-    );
+    final paths = landed.whereType<String>().toList();
+    if (isDeviceIoRefusal(statusCode, body)) {
+      throw _DriveNotRespondingBatchFailure(statusCode, paths, context);
+    }
+    throw UploadBatchFailure(statusCode, paths, context);
   }
-  throw ApiException(statusCode, context);
+  throwFileApiError(statusCode, body, context);
 }
 
 /// Builds one file's parts afresh: the file, and any thumbnail that follows it.
@@ -76,9 +85,17 @@ Future<List<String>> sendUploadBatch({
     } on UploadBatchFailure catch (e) {
       landed.addAll(e.landed);
       unsent = unsent.sublist(e.landed.length.clamp(0, unsent.length));
-      final retryable = e.statusCode == 400 || e.statusCode >= 500;
+      final retryable =
+          e is! DriveNotResponding &&
+          (e.statusCode == 400 || e.statusCode >= 500);
       if (!retryable || attempt >= attempts || unsent.isEmpty) {
-        throw UploadBatchFailure(e.statusCode, List.of(landed), e.context);
+        throw e is DriveNotResponding
+            ? _DriveNotRespondingBatchFailure(
+                e.statusCode,
+                List.of(landed),
+                e.context,
+              )
+            : UploadBatchFailure(e.statusCode, List.of(landed), e.context);
       }
     }
   }

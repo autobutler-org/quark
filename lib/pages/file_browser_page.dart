@@ -2229,6 +2229,10 @@ class _FileBrowserPageState extends State<FileBrowserPage>
             requestedPath: filePath,
             isFileRoute: true,
             isUnreachable: isQuarkUnreachableError(error),
+            driveError:
+                error is DriveNotConnected || error is DriveNotResponding
+                ? error
+                : null,
           );
         });
         return;
@@ -2809,6 +2813,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                     isUnreachable: routeFailure.isUnreachable,
                     isUnsupported: routeFailure.isUnsupported,
                     isUnauthorized: routeFailure.isUnauthorized,
+                    driveError: routeFailure.driveError,
                     onRetry: () => _retryRouteFailure(routeFailure),
                     onManageHosts: () =>
                         context.go(AppRoutes.settingsTab(SettingsTab.device)),
@@ -3084,6 +3089,7 @@ class _FilesRouteFailure {
     this.isUnauthorized = false,
     this.isUnsupported = false,
     this.isUnreachable = false,
+    this.driveError,
   });
 
   final String requestedPath;
@@ -3094,6 +3100,9 @@ class _FilesRouteFailure {
   /// The stat never reached the Quark, so nothing is known about the file
   /// itself — "File not found" would be an invented cause (#1637).
   final bool isUnreachable;
+
+  /// A [DriveNotConnected] or [DriveNotResponding] from the stat (#5953).
+  final Object? driveError;
 }
 
 /// Tracks the state when the user has navigated inside an archive file.

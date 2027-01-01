@@ -1098,9 +1098,14 @@ func uploadedPaths(written []UploadedFile) uploadFilesResponse {
 // uploadFailed carries failed's status and error into a body that also lists
 // the files that landed before the failure (#3533), an empty list when none
 // did.
-func uploadFailed(failed *serverutil.Response, written []UploadedFile) *serverutil.Response {
+func uploadFailed(c *gin.Context, failed *serverutil.Response, written []UploadedFile) *serverutil.Response {
+	err := failed.Error
+	if ok, sanitized := serverutil.SanitizeError(c, err); ok {
+		failed = failed.WithStatusCode(http.StatusInternalServerError)
+		err = sanitized
+	}
 	return failed.WithData(uploadFailedResponse{
-		Error:  failed.Error.Error(),
+		Error:  err.Error(),
 		Landed: uploadedPaths(written).Paths,
 	}).WithError(nil)
 }

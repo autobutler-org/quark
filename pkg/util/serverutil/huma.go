@@ -213,7 +213,14 @@ func HumaRoute[I, O any](op huma.Operation, handler func(context.Context, *I) (*
 			adapter: &ginGroupAdapter{group: group, ginRelPath: ginRelPath},
 		}
 		huma.Register(groupAPI, mountedOp, func(ctx context.Context, input *I) (*O, error) {
-			return handler(ctx, input)
+			out, err := handler(ctx, input)
+			if err != nil {
+				gc, _ := GinContext(ctx)
+				if ok, sanitized := SanitizeError(gc, err); ok {
+					return nil, NewHttpError(http.StatusInternalServerError, sanitized.Error())
+				}
+			}
+			return out, err
 		})
 	}
 	return route

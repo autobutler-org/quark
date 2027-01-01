@@ -138,7 +138,11 @@ class ResumableUploadService
         '[resumable_upload_service.dart] Session for $fileName refused '
         '(${response.statusCode}): ${_errorOf(response)}',
       );
-      throw ApiException(response.statusCode, 'open an upload session');
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'open an upload session',
+      );
     }
     return UploadSession.fromJson(_decode(response));
   }

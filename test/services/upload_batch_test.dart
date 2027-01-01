@@ -162,5 +162,48 @@ void main() {
         Errors.message(const ApiException(500), 'upload the photos'),
       );
     });
+
+    test(
+      'maps a drive I/O batch failure to DriveNotResponding without retrying',
+      () async {
+        Object? thrown;
+        try {
+          throwUploadFailure(
+            500,
+            '{"error":"storage device not responding","landed":["a.jpg"]}',
+            'upload',
+          );
+        } catch (e) {
+          thrown = e;
+        }
+
+        expect(thrown, isA<UploadBatchFailure>());
+        expect(thrown, isA<DriveNotResponding>());
+        expect((thrown as UploadBatchFailure).landed, ['a.jpg']);
+        expect(
+          Errors.message(thrown, 'upload the photos'),
+          Errors.driveNotResponding,
+        );
+
+        final q = quark([thrown]);
+        await expectLater(
+          sendUploadBatch(
+            files: files(['a.jpg', 'b.jpg']),
+            send: q.send,
+            attempts: 3,
+          ),
+          throwsA(
+            isA<UploadBatchFailure>()
+                .having(
+                  (e) => e is DriveNotResponding,
+                  'driveNotResponding',
+                  true,
+                )
+                .having((e) => e.landed, 'landed', ['a.jpg']),
+          ),
+        );
+        expect(q.requests, hasLength(1));
+      },
+    );
   });
 }

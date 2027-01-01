@@ -102,6 +102,7 @@ class DocumentSaveFailure {
     }
     final refused = switch (error) {
       _ when isQuarkUnreachableError(error) => false,
+      DriveNotResponding() => true,
       ApiException(:final statusCode) => switch (statusCode) {
         408 || 425 || 429 => false,
         501 || 507 => true,

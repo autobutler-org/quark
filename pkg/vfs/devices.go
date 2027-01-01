@@ -133,6 +133,7 @@ func listDevices(params ListDevicesParams) ([]FileInfo, error) {
 	seenDirs := make(map[string]int)
 	sawListing := false
 	sawNotFound := false
+	var ioErr error
 
 	for _, id := range deviceNamespaceIDs(params.Registry, serials) {
 		if maxResults > 0 && len(out) >= maxResults {
@@ -151,6 +152,15 @@ func listDevices(params ListDevicesParams) ([]FileInfo, error) {
 		if err != nil {
 			if params.Ctx != nil && params.Ctx.Err() != nil {
 				return nil, params.Ctx.Err()
+			}
+			if storageutil.IsDeviceIO(err) {
+				if len(serials) > 0 {
+					return nil, err
+				}
+				if ioErr == nil {
+					ioErr = err
+				}
+				continue
 			}
 			if params.Path != "" {
 				sawNotFound = true
@@ -172,6 +182,9 @@ func listDevices(params ListDevicesParams) ([]FileInfo, error) {
 		}
 	}
 
+	if !sawListing && ioErr != nil {
+		return nil, ioErr
+	}
 	if params.Path != "" && sawNotFound && !sawListing {
 		return nil, ErrNotFound
 	}

@@ -1,19 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/files_route_path_utils.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// What the file browser shows when a `/files/<file>` deep link could not be
-/// opened. The three flags mirror the reasons the resolution can fail; none of
-/// them is a guess about the file, only what the Quark reported.
+/// opened. The flags mirror the reasons the resolution can fail; none of them
+/// is a guess about the file, only what the Quark reported.
 class FileRouteErrorState extends StatelessWidget {
   const FileRouteErrorState({
     required this.requestedPath,
     required this.isUnreachable,
     required this.isUnsupported,
     required this.isUnauthorized,
+    this.driveError,
     required this.onRetry,
     required this.onManageHosts,
     required this.onOpenPath,
@@ -25,6 +27,7 @@ class FileRouteErrorState extends StatelessWidget {
   final bool isUnreachable;
   final bool isUnsupported;
   final bool isUnauthorized;
+  final Object? driveError;
   final VoidCallback onRetry;
   final VoidCallback onManageHosts;
 
@@ -44,6 +47,28 @@ class FileRouteErrorState extends StatelessWidget {
     }
     final routeLabel = filesRouteDisplayPath(requestedPath);
     final parent = parentPath(requestedPath);
+    final actions = Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        FilledButton(onPressed: onRetry, child: const Text('Retry')),
+        if (parent.isNotEmpty)
+          OutlinedButton(
+            onPressed: () => onOpenPath(parent),
+            child: const Text('Open containing folder'),
+          ),
+        OutlinedButton(onPressed: onGoHome, child: const Text('Go to /files')),
+      ],
+    );
+
+    if (driveError != null) {
+      return EmptyStateWidget(
+        icon: QuarkIcons.usb_outlined,
+        headline: Errors.message(driveError, 'open the file'),
+        action: actions,
+      );
+    }
 
     return EmptyStateWidget(
       icon: isUnsupported
@@ -59,23 +84,7 @@ class FileRouteErrorState extends StatelessWidget {
           : isUnauthorized
           ? 'You do not have access to $routeLabel. Retry, open the containing folder, or return to /files.'
           : 'The file at $routeLabel is unavailable. Retry, open the containing folder, or return to /files.',
-      action: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-          if (parent.isNotEmpty)
-            OutlinedButton(
-              onPressed: () => onOpenPath(parent),
-              child: const Text('Open containing folder'),
-            ),
-          OutlinedButton(
-            onPressed: onGoHome,
-            child: const Text('Go to /files'),
-          ),
-        ],
-      ),
+      action: actions,
     );
   }
 }

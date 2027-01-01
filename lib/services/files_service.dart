@@ -119,11 +119,10 @@ class FilesService with AuthenticatedService {
   /// text, paths and all, so it travels as a bare status instead.
   static Never _throwRefusal(http.Response response, String context) {
     final status = response.statusCode;
-    throwApiError(
-      status,
-      status == 403 ? _responseMessage(response, fallback: '') : null,
-      context,
-    );
+    if (status == 403) {
+      throwApiError(status, _responseMessage(response, fallback: ''), context);
+    }
+    throwFileApiError(status, response.body, context);
   }
 
   /// The URL a player streams the file at [filePath] from. In demo mode it is
@@ -552,6 +551,12 @@ class FilesService with AuthenticatedService {
       uri,
       abortTrigger: abortTrigger,
     );
+    if (isNoDeviceRefusal(response.statusCode, response.body)) {
+      throw const DriveNotConnected('Failed to load files');
+    }
+    if (isDeviceIoRefusal(response.statusCode, response.body)) {
+      throw const DriveNotResponding('Failed to load files');
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw FilesRequestException(
         statusCode: response.statusCode,
@@ -593,7 +598,11 @@ class FilesService with AuthenticatedService {
 
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to load files by type');
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'Failed to load files by type',
+      );
     }
     final decoded = jsonDecode(response.body);
     // The backend always returns a JSON array (even when empty: []).
@@ -628,7 +637,11 @@ class FilesService with AuthenticatedService {
 
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to load recent files');
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'Failed to load recent files',
+      );
     }
     final decoded = jsonDecode(response.body);
     if (decoded is! List) {
@@ -657,7 +670,11 @@ class FilesService with AuthenticatedService {
         : endpointUri.replace(query: querySegments.join('&'));
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to load files');
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'Failed to load files',
+      );
     }
 
     final decoded = jsonDecode(response.body);
@@ -695,7 +712,11 @@ class FilesService with AuthenticatedService {
     final uri = endpointUri.replace(query: querySegments.join('&'));
     final response = await instance.authenticatedGet(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to list archive entries');
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'Failed to list archive entries',
+      );
     }
     final decoded = jsonDecode(response.body);
     if (decoded is! List) {
@@ -720,7 +741,11 @@ class FilesService with AuthenticatedService {
     final uri = endpointUri.replace(query: querySegments.join('&'));
     final response = await instance.authenticatedPost(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to extract file');
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'Failed to extract file',
+      );
     }
   }
 
@@ -753,7 +778,11 @@ class FilesService with AuthenticatedService {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       // The conflict is answered by the caller, not by the message the Quark
       // sent with it, so the status is what travels.
-      throw ApiException(response.statusCode, 'Failed to convert spreadsheet');
+      throwFileApiError(
+        response.statusCode,
+        response.body,
+        'Failed to convert spreadsheet',
+      );
     }
     final decoded = jsonDecode(response.body);
     if (decoded is! Map<String, dynamic>) {
@@ -839,6 +868,9 @@ class FilesService with AuthenticatedService {
     final response = await instance.authenticatedGet(uri);
     if (isNoDeviceRefusal(response.statusCode, response.body)) {
       throw const DriveNotConnected('Failed to stat file');
+    }
+    if (isDeviceIoRefusal(response.statusCode, response.body)) {
+      throw const DriveNotResponding('Failed to stat file');
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw FilesRequestException(
@@ -1031,10 +1063,11 @@ class FilesService with AuthenticatedService {
     request.fields['folderName'] = folderName;
 
     final response = await instance.authenticatedSend(request);
-    await response.stream.drain<void>();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw ApiException(response.statusCode, 'Failed to create folder');
+      final body = await response.stream.bytesToString();
+      throwFileApiError(response.statusCode, body, 'Failed to create folder');
     }
+    await response.stream.drain<void>();
   }
 
   /// Sends [formDataFiles] to [uploadPath].

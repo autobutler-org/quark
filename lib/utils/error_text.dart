@@ -98,6 +98,7 @@ abstract final class Errors {
     }
     if (error is MessageException) return _sentence(error.message);
     if (error is DriveNotConnected) return driveNotConnected;
+    if (error is DriveNotResponding) return driveNotResponding;
     if (error is FollowCalendarRefused) return followRefused(error.reason);
     if (error is CalendarSyncConflictException) return calendarSyncConflict;
     if (error is BookRefusal) return bookRefusal(error.code);
@@ -310,6 +311,13 @@ abstract final class Errors {
   /// Quark has no drive by that serial, so nothing on it can be opened.
   static const String driveNotConnected =
       "This drive isn't connected to your Quark. Plug it back in, or go back.";
+
+  /// A drive stopped answering while still mounted, or part of it could not
+  /// be read (#5953). Tells the user what to check without claiming the whole
+  /// drive is gone when one file on it may be damaged.
+  static const String driveNotResponding =
+      "This drive stopped responding, or part of it couldn't be read. "
+      "Check the drive's cable and plug it in again.";
 
   /// Why the Quark would not follow a calendar's link (#4885), in the words
   /// of someone who was only ever handed "the link".
@@ -3145,18 +3153,45 @@ class DriveNotConnected extends ApiException {
       'DriveNotConnected${context == null ? '' : ': $context'}';
 }
 
+/// A 500 the Quark sent because a read or write on the drive failed with a
+/// device I/O error (#5953): the drive stopped responding while still mounted,
+/// or the file sits on an unreadable block. [Errors.message] says so in place
+/// of "Your Quark ran into a problem. Try again."
+class DriveNotResponding extends ApiException {
+  const DriveNotResponding([String? context]) : super(500, context);
+
+  @override
+  String toString() =>
+      'DriveNotResponding${context == null ? '' : ': $context'}';
+}
+
+/// The Quark's `error` text when a drive operation fails with an I/O error
+/// (`storageutil.ErrDeviceIO`, #5953).
+const String storageDeviceNotRespondingText = 'storage device not responding';
+
 /// Whether the Quark refused a request with [statusCode] and [body] because
 /// its `serial` names no attached drive: the 404 carrying
 /// `fileutil.ErrNoDevice`'s text, which every files route answers with.
 bool isNoDeviceRefusal(int statusCode, String body) =>
     statusCode == 404 && serverErrorText(body) == 'storage device not found';
 
+/// Whether the Quark failed a request with [statusCode] and [body] because
+/// the storage device returned an I/O error (#5953): the 500 carrying
+/// `storageutil.ErrDeviceIO`'s text.
+bool isDeviceIoRefusal(int statusCode, String body) =>
+    statusCode == 500 &&
+    serverErrorText(body) == storageDeviceNotRespondingText;
+
 /// Throws for a refused request about a file on the Quark: a
-/// [DriveNotConnected] when [body] says the file's drive is not attached, an
+/// [DriveNotConnected] when [body] says the file's drive is not attached, a
+/// [DriveNotResponding] when the drive failed with an I/O error, and an
 /// [ApiException] carrying [statusCode] otherwise. [context] is for logs only.
 Never throwFileApiError(int statusCode, String body, String context) {
   if (isNoDeviceRefusal(statusCode, body)) {
     throw DriveNotConnected(context);
+  }
+  if (isDeviceIoRefusal(statusCode, body)) {
+    throw DriveNotResponding(context);
   }
   throw ApiException(statusCode, context);
 }

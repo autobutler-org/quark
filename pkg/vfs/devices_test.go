@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -388,5 +389,52 @@ func TestListDevicesReportsEveryDeviceOfAFolder(t *testing.T) {
 		if !slices.Equal(got[path], devices) {
 			t.Errorf("%s devices = %v, want %v", path, got[path], devices)
 		}
+	}
+}
+
+type listErrVFS struct {
+	vfs.VFS
+	err error
+}
+
+func (f listErrVFS) List(_ context.Context, _ string, _ *vfs.ListFilter) ([]vfs.FileInfo, error) {
+	return nil, f.err
+}
+
+func TestListDevicesPropagatesDeviceIOErrors(t *testing.T) {
+	t.Parallel()
+	internal := newDeviceMount(t)
+	writeOnDisk(t, internal.filesDir, "docs/a.txt", "a")
+	svc := storageutil.NewStorageService(newDevicesDetector(internal.device("")))
+	registry := newDeviceRegistry(t, svc)
+	ioErr := &os.PathError{Op: "open", Path: "/run/media/quark/usb/quark/data/files", Err: syscall.EIO}
+	if err := registry.Register(vfs.Namespace{ID: vfs.FilesNamespace("A")}, listErrVFS{err: ioErr}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// Listing that drive directly surfaces EIO instead of an empty slice or ErrNotFound.
+	for _, p := range []string{"", "Photos"} {
+		_, err := vfs.ListDevices(vfs.ListDevicesParams{
+			Ctx:      ctx,
+			Registry: registry,
+			Path:     p,
+			Filter:   &vfs.ListFilter{SerialFilter: []string{"A"}},
+		})
+		if !errors.Is(err, syscall.EIO) {
+			t.Errorf("ListDevices(path=%q, serial=A) = %v, want EIO", p, err)
+		}
+	}
+
+	// Unified root listing still shows healthy internal files.
+	entries, err := vfs.ListDevices(vfs.ListDevicesParams{Ctx: ctx, Registry: registry})
+	if err != nil || !slices.Equal(listedPaths(entries), []string{"docs/@"}) {
+		t.Errorf("unified root with offline USB = (%v, %v), want ([docs/@], nil)", listedPaths(entries), err)
+	}
+
+	// Unified subfolder missing on internal drive surfaces the USB drive's EIO rather than ErrNotFound.
+	_, err = vfs.ListDevices(vfs.ListDevicesParams{Ctx: ctx, Registry: registry, Path: "usb-only"})
+	if !errors.Is(err, syscall.EIO) {
+		t.Errorf("unified usb-only folder with offline USB = %v, want EIO", err)
 	}
 }
