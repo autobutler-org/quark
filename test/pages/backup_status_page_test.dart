@@ -2,13 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/backup_status_controller.dart';
+import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/backup_status.dart';
+import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/photo_backup_device.dart';
+import 'package:quark/models/shared_library.dart';
 import 'package:quark/pages/photo_backup_page.dart';
 import 'package:quark/router.dart';
+import 'package:quark/services/phone_backup_ledger.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/upload_session_record.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
+import '../support/fake_phone_backup_background.dart';
+import '../support/fake_resumable_upload.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
 void main() {
@@ -183,12 +190,10 @@ void main() {
           library: BackupLibrarySummary(indexComplete: true, hashEpoch: 3),
           devices: [],
         ),
-        checkHashes: (hashes, {onProgress}) async => const BackupHashesResult(
-          known: {},
-          indexComplete: true,
-          hashEpoch: 3,
-        ),
-        retryItems: (ids) async => retried.add(List.of(ids)),
+        retryItems: (ids) async {
+          retried.add(List.of(ids));
+          return ids.toSet();
+        },
       );
       addTearDown(controller.dispose);
 
@@ -230,5 +235,147 @@ void main() {
       ]);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  for (final size in const [Size(360, 640), Size(1280, 800)]) {
+    testWidgets(
+      'preserves 4,211 of 4,212 counts on first open and keeps unconfirmed '
+      'retry in not-yet until upload lands (${size.width.toInt()} wide)',
+      (tester) async {
+        setViewport(tester, size);
+        final t0 = DateTime(2026, 12, 24, 10);
+        final ledger = InMemoryPhoneBackupLedger();
+        for (var i = 0; i < 4211; i++) {
+          await ledger.record(
+            PhoneBackupLedgerEntry(
+              assetId: 'safe-$i',
+              part: PhoneBackupFile.mainPart,
+              modified: t0,
+              size: 8,
+              sha256: 'sha-safe-$i',
+              path: 'Phone backup/safe-$i.jpg',
+            ),
+          );
+        }
+
+        var onWifi = false;
+        final uploadClient = FakeResumableUploadClient();
+        final phone = PhoneBackupController(
+          background: FakePhoneBackupBackground.unavailable(),
+          client: uploadClient,
+          openLedger: (_) async => ledger,
+          openSessions: (_) async => InMemoryUploadSessionStore(),
+          loadSettings: (_) async => const PhoneBackupSettings(
+            enabled: true,
+            serial: '',
+            phoneName: "Mom's iPhone",
+            wifiOnly: true,
+          ),
+          getSharedLibrary: () async => const SharedLibrary.off(),
+          access: ({bool request = false}) async => PhoneBackupAccess.full,
+          isOnWifi: () async => onWifi,
+          chunkRetryBackoff: Duration.zero,
+          knownHashesStatus: (hashes) async => BackupHashesResult(
+            known: hashes.where((h) => h.startsWith('sha-safe-')).toSet(),
+            indexComplete: true,
+            hashEpoch: 4,
+          ),
+          setModifiedTime: (path, {serial, required modifiedAt}) async {},
+          listDevices: () async => const [],
+          listAssets: () async => [
+            for (var i = 0; i < 4211; i++)
+              PhoneBackupAsset(id: 'safe-$i', modified: t0, created: t0),
+            PhoneBackupAsset(id: 'pending-1', modified: t0, created: t0),
+          ],
+          openAsset: (asset) async => PhoneBackupFiles([
+            PhoneBackupFile(
+              part: PhoneBackupFile.mainPart,
+              name: 'IMG_4212.JPG',
+              source: FakeUploadChunkSource(8),
+              hash: () async => 'sha-${asset.id}',
+            ),
+          ], release: () async {}),
+          account: () => (key: 'quark-ada', home: '/users/ada'),
+          isSupported: () => true,
+        );
+        addTearDown(phone.dispose);
+
+        final controller = BackupStatusController.forPhone(
+          phone,
+          deviceId: () async => 'phone-1',
+          platform: () => 'ios',
+          now: () => now,
+          reportLibrary:
+              (
+                id,
+                platform,
+                library, {
+                label,
+                backupEnabled,
+                targetSerial,
+                lastFinishedAt,
+              }) async {},
+          listStatus: () async => const BackupDevicesStatusResponse(
+            library: BackupLibrarySummary(indexComplete: true, hashEpoch: 4),
+            devices: [],
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
+            home: PhotoBackupPage(statusController: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('4,211 of 4,212 photos are safe.'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('4,211 of 4,212 photos on this phone are safe.'),
+          200,
+        );
+        expect(
+          find.text('4,211 of 4,212 photos on this phone are safe.'),
+          findsOneWidget,
+        );
+        expect(find.text('0 of 1 photos are safe.'), findsNothing);
+
+        // Retry while off Wi-Fi must not fake success.
+        final retryButton = find.byKey(
+          const ValueKey('backup_status_not_yet_retry_pending-1'),
+        );
+        await tester.scrollUntilVisible(retryButton, -200);
+        await tester.ensureVisible(retryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(retryButton);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('Waiting for Wi-Fi · Personal library'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('All 4,212 photos on this phone are safe'),
+          findsNothing,
+        );
+
+        // Connect Wi-Fi and retry -> upload lands and status becomes all-safe.
+        onWifi = true;
+        await tester.tap(retryButton);
+        await tester.pumpAndSettle();
+
+        expect(find.text('All 4,212 photos are safe'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('All 4,212 photos on this phone are safe'),
+          200,
+        );
+        expect(
+          find.text('All 4,212 photos on this phone are safe'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 }

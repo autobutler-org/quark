@@ -1,14 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/backup_status_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/backup_status.dart';
 import 'package:quark/models/phone_backup.dart';
 import 'package:quark/models/photo_backup_device.dart';
+import 'package:quark/models/shared_library.dart';
+import 'package:quark/models/upload_session.dart';
 import 'package:quark/services/phone_backup_ledger.dart';
+import 'package:quark/services/storage_service.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/upload_session_record.dart';
 
 import '../support/fake_phone_backup_background.dart';
+import '../support/fake_resumable_upload.dart';
 
 void main() {
   final now = DateTime.utc(2026, 12, 24, 12);
@@ -89,84 +95,229 @@ void main() {
     },
   );
 
-  test('verifyHashes delegates to injected batched hash checker', () async {
-    final controller = BackupStatusController(
-      checkHashes: (hashes, {onProgress}) async {
-        onProgress?.call(2, 2);
-        return BackupHashesResult(
-          known: {hashes.first},
-          unavailable: {hashes.last},
-          indexComplete: true,
-          hashEpoch: 42,
-        );
-      },
+  test(
+    'filters not-yet items across libraries and shared albums and only marks '
+    'confirmed retries safe',
+    () async {
+      final retried = <List<String>>[];
+      var confirmRetry = false;
+      final t0 = DateTime.utc(2026, 12, 24, 10);
+      final t1 = DateTime.utc(2026, 12, 24, 11);
+
+      final controller = BackupStatusController(
+        deviceId: () async => 'phone-1',
+        platform: () => 'ios',
+        now: () => now,
+        readLocalPhone: () async => LocalPhoneBackupSnapshot(
+          label: "Mom's iPhone",
+          backupEnabled: true,
+          access: BackupLibraryAccess.full,
+          libraryCount: 3,
+          safeCount: 1,
+          pendingCount: 2,
+          lastFinishedAt: t0,
+        ),
+        readLocalRecords: () async => [
+          BackupStatusPhotoRecord(
+            id: 'p2',
+            libraryId: 'personal',
+            libraryName: 'Personal library',
+            libraryKind: BackupLibraryKind.personal,
+            fileName: 'IMG_0004.HEIC',
+            modified: t1,
+            waitingForWifi: true,
+          ),
+          BackupStatusPhotoRecord(
+            id: 'a1',
+            libraryId: 'album:7',
+            libraryName: 'Summer trip',
+            libraryKind: BackupLibraryKind.sharedAlbum,
+            fileName: 'IMG_0003.JPG',
+            sha256: 'hash-a1-v2',
+            modified: t1,
+            uploadedSha256: 'hash-a1',
+            uploadedModified: t0,
+          ),
+        ],
+        reportLibrary:
+            (
+              id,
+              platform,
+              library, {
+              label,
+              backupEnabled,
+              targetSerial,
+              lastFinishedAt,
+            }) async {},
+        listStatus: () async => const BackupDevicesStatusResponse(
+          library: BackupLibrarySummary(
+            indexComplete: true,
+            hashEpoch: 10,
+            libraries: [
+              BackupLibraryBucket(
+                id: 'personal',
+                name: 'Personal library',
+                kind: BackupLibraryKind.personal,
+                itemCount: 1,
+              ),
+              BackupLibraryBucket(
+                id: 'shared_library',
+                name: 'Shared library',
+                kind: BackupLibraryKind.sharedLibrary,
+                itemCount: 5,
+              ),
+              BackupLibraryBucket(
+                id: 'album:7',
+                name: 'Summer trip',
+                kind: BackupLibraryKind.sharedAlbum,
+                itemCount: 1,
+                ownerUsername: 'bob',
+              ),
+            ],
+          ),
+          devices: [],
+        ),
+        retryItems: (ids) async {
+          retried.add(List.of(ids));
+          return confirmRetry ? ids.toSet() : const {};
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      expect(controller.libraries, hasLength(3));
+      expect(controller.notYetItems, hasLength(2));
+      expect(
+        controller.notYetItems.firstWhere((i) => i.id == 'p2').reason,
+        'Waiting for Wi-Fi',
+      );
+      expect(
+        controller.notYetItems.firstWhere((i) => i.id == 'a1').reason,
+        'File changed since upload',
+      );
+
+      // Filtering by shared album shows only its not-yet item.
+      controller.selectLibrary('album:7');
+      expect(controller.notYetTitle, 'Not yet in Summer trip');
+      expect(controller.notYetItems.map((i) => i.id), ['a1']);
+      controller.selectLibrary('album:7');
+      expect(controller.notYetItems, hasLength(2));
+
+      // Unconfirmed retry leaves all items in not-yet.
+      await controller.retryItem('a1');
+      expect(controller.notYetItems.map((i) => i.id), ['p2', 'a1']);
+
+      // Confirmed retry marks the confirmed items safe.
+      confirmRetry = true;
+      await controller.retryAllNotYet();
+      expect(retried, [
+        ['a1'],
+        ['p2', 'a1'],
+      ]);
+      expect(controller.notYetItems, isEmpty);
+      expect(
+        controller.devices.single.headline,
+        'All 3 photos on this phone are safe',
+      );
+    },
+  );
+
+  test('emits determinate progress messages from PhoneBackupController batched '
+      'hash reconciliation during load', () async {
+    final t0 = DateTime(2026, 12, 24, 10);
+    final ledger = InMemoryPhoneBackupLedger();
+    for (var i = 0; i < 2500; i++) {
+      await ledger.record(
+        PhoneBackupLedgerEntry(
+          assetId: 'photo-$i',
+          part: PhoneBackupFile.mainPart,
+          modified: t0,
+          size: 100,
+          sha256: 'sha-$i',
+          path: 'Phone backup/photo-$i.jpg',
+        ),
+      );
+    }
+
+    final phone = PhoneBackupController(
+      background: FakePhoneBackupBackground.unavailable(),
+      openLedger: (_) async => ledger,
+      openSessions: (_) async => InMemoryUploadSessionStore(),
+      loadSettings: (_) async =>
+          const PhoneBackupSettings(enabled: true, phoneName: 'Pixel 8'),
+      getSharedLibrary: () async => const SharedLibrary.off(),
+      access: ({bool request = false}) async => PhoneBackupAccess.full,
+      knownHashesStatus: (hashes) async => BackupHashesResult(
+        known: hashes.toSet(),
+        indexComplete: true,
+        hashEpoch: 99,
+      ),
+      listDevices: () async => const [],
+      listAssets: () async => [
+        for (var i = 0; i < 2500; i++)
+          PhoneBackupAsset(id: 'photo-$i', modified: t0, created: t0),
+      ],
+      account: () => (key: 'quark-ada', home: '/users/ada'),
+      isSupported: () => true,
     );
+    addTearDown(phone.dispose);
+
+    final seenMessages = <String>[];
+    final seenFractions = <double?>[];
+    late BackupStatusController controller;
+    controller = BackupStatusController.forPhone(
+      phone,
+      deviceId: () async => 'phone-1',
+      platform: () => 'android',
+      now: () => now,
+      reportLibrary:
+          (
+            id,
+            platform,
+            library, {
+            label,
+            backupEnabled,
+            targetSerial,
+            lastFinishedAt,
+          }) async {},
+      listStatus: () async => const BackupDevicesStatusResponse(
+        library: BackupLibrarySummary(indexComplete: true, hashEpoch: 99),
+        devices: [],
+      ),
+    );
+    controller.addListener(() {
+      if (controller.progressMessage != null) {
+        seenMessages.add(controller.progressMessage!);
+        seenFractions.add(controller.progressFraction);
+      }
+    });
     addTearDown(controller.dispose);
 
-    final res = await controller.verifyHashes(['hash-a', 'hash-b']);
-    expect(res.known, {'hash-a'});
-    expect(res.unavailable, {'hash-b'});
-    expect(res.hashEpoch, 42);
-    expect(controller.lastVerifiedEpoch, 42);
+    await controller.load();
+    expect(seenMessages, [
+      'Checking 0 of 2,500 photos…',
+      'Checking 1,000 of 2,500 photos…',
+      'Checking 2,000 of 2,500 photos…',
+      'Checking 2,500 of 2,500 photos…',
+    ]);
+    expect(seenFractions, [0.0, 0.4, 0.8, 1.0]);
     expect(controller.progressMessage, isNull);
   });
 
-  test('recomputes every phone and Quark edit/delete transition without a full '
-      'rescan across multiple libraries and shared albums', () async {
-    var hashChecks = 0;
-    final retried = <List<String>>[];
-    final t0 = DateTime.utc(2026, 12, 24, 10);
-    final t1 = DateTime.utc(2026, 12, 24, 11);
-
+  test('surfaces Errors.backupStatus when retry throws', () async {
     final controller = BackupStatusController(
       deviceId: () async => 'phone-1',
       platform: () => 'ios',
       now: () => now,
-      readLocalPhone: () async => LocalPhoneBackupSnapshot(
-        label: "Mom's iPhone",
-        backupEnabled: true,
-        access: BackupLibraryAccess.full,
-        libraryCount: 3,
-        safeCount: 3,
-        pendingCount: 0,
-        lastFinishedAt: t0,
-      ),
+      readLibrary: ({prompt = false}) async => null,
       readLocalRecords: () async => [
         BackupStatusPhotoRecord(
-          id: 'p1',
+          id: 'fail-1',
           libraryId: 'personal',
           libraryName: 'Personal library',
-          libraryKind: BackupLibraryKind.personal,
-          fileName: 'IMG_0001.HEIC',
-          sha256: 'hash-p1',
-          modified: t0,
-          uploadedSha256: 'hash-p1',
-          uploadedModified: t0,
-          isSafe: true,
-        ),
-        BackupStatusPhotoRecord(
-          id: 's1',
-          libraryId: 'shared_library',
-          libraryName: 'Shared library',
-          libraryKind: BackupLibraryKind.sharedLibrary,
-          fileName: 'IMG_0002.HEIC',
-          sha256: 'hash-s1',
-          modified: t0,
-          uploadedSha256: 'hash-s1',
-          uploadedModified: t0,
-          isSafe: true,
-        ),
-        BackupStatusPhotoRecord(
-          id: 'a1',
-          libraryId: 'album:7',
-          libraryName: 'Summer trip',
-          libraryKind: BackupLibraryKind.sharedAlbum,
-          fileName: 'IMG_0003.JPG',
-          sha256: 'hash-a1',
-          modified: t0,
-          uploadedSha256: 'hash-a1',
-          uploadedModified: t0,
-          isSafe: true,
+          fileName: 'IMG_1.JPG',
+          modified: now,
+          waitingForWifi: true,
         ),
       ],
       reportLibrary:
@@ -179,189 +330,19 @@ void main() {
             targetSerial,
             lastFinishedAt,
           }) async {},
-      listStatus: () async => const BackupDevicesStatusResponse(
-        library: BackupLibrarySummary(
-          indexComplete: true,
-          hashEpoch: 10,
-          libraries: [
-            BackupLibraryBucket(
-              id: 'personal',
-              name: 'Personal library',
-              kind: BackupLibraryKind.personal,
-              itemCount: 1,
-            ),
-            BackupLibraryBucket(
-              id: 'shared_library',
-              name: 'Shared library',
-              kind: BackupLibraryKind.sharedLibrary,
-              itemCount: 1,
-            ),
-            BackupLibraryBucket(
-              id: 'album:7',
-              name: 'Summer trip',
-              kind: BackupLibraryKind.sharedAlbum,
-              itemCount: 1,
-              ownerUsername: 'bob',
-            ),
-          ],
-        ),
-        devices: [],
-      ),
-      checkHashes: (hashes, {onProgress}) async {
-        hashChecks++;
-        final list = hashes.toList();
-        onProgress?.call(list.length, list.length);
-        return BackupHashesResult(
-          known: list.toSet(),
-          indexComplete: true,
-          hashEpoch: 10,
-        );
-      },
-      retryItems: (ids) async => retried.add(List.of(ids)),
-    );
-    addTearDown(controller.dispose);
-
-    // 1. Initial load verifies hashes once and populates 3 libraries.
-    await controller.load();
-    expect(hashChecks, 1);
-    expect(controller.libraries, hasLength(3));
-    expect(controller.notYetItems, isEmpty);
-    expect(
-      controller.devices.single.headline,
-      'All 3 photos on this phone are safe',
-    );
-
-    // 2. Second load with unchanged hashEpoch (< 24h) skips full rescan (0 calls).
-    await controller.load();
-    expect(hashChecks, 1);
-
-    // 3. Phone adds a new photo waiting for Wi-Fi (no rescan).
-    controller.applyLocalAdd(
-      BackupStatusPhotoRecord(
-        id: 'p2',
-        libraryId: 'personal',
-        libraryName: 'Personal library',
-        libraryKind: BackupLibraryKind.personal,
-        fileName: 'IMG_0004.HEIC',
-        sha256: 'hash-p2',
-        modified: t1,
-        waitingForWifi: true,
-      ),
-    );
-    expect(hashChecks, 1);
-    expect(controller.notYetItems, hasLength(1));
-    expect(controller.notYetItems.single.reason, 'Waiting for Wi-Fi');
-
-    // 4. Phone edits a backed-up photo in the shared album -> "File changed since upload" (no rescan).
-    controller.applyLocalEdit('a1', modified: t1, newSha256: 'hash-a1-v2');
-    expect(hashChecks, 1);
-    expect(controller.notYetItems, hasLength(2));
-    expect(
-      controller.notYetItems.firstWhere((i) => i.id == 'a1').reason,
-      'File changed since upload',
-    );
-
-    // 5. Filtering by shared album shows only its not-yet item.
-    controller.selectLibrary('album:7');
-    expect(controller.notYetTitle, 'Not yet in Summer trip');
-    expect(controller.notYetItems.map((i) => i.id), ['a1']);
-    controller.selectLibrary('album:7'); // toggle off
-    expect(controller.notYetItems, hasLength(2));
-
-    // 6. Quark delete marks shared library photo "Deleted on your Quark" (no rescan).
-    controller.applyQuarkDelete({'hash-s1'}, newHashEpoch: 11);
-    expect(hashChecks, 1);
-    expect(
-      controller.notYetItems.firstWhere((i) => i.id == 's1').reason,
-      'Deleted on your Quark',
-    );
-
-    // 7. Quark restore returns it to safe immediately (no rescan).
-    controller.applyQuarkRestore({'hash-s1'}, newHashEpoch: 12);
-    expect(controller.notYetItems.where((i) => i.id == 's1'), isEmpty);
-
-    // 8. Quark edit preserving original keeps p1 safe (no false deleted).
-    controller.applyQuarkEdit(originalSha256: 'hash-p1', newHashEpoch: 13);
-    expect(controller.notYetItems.where((i) => i.id == 'p1'), isEmpty);
-
-    // 9. Phone deletes p2 -> immediately leaves not-yet list (no rescan).
-    controller.applyLocalDelete('p2');
-    expect(controller.notYetItems.map((i) => i.id), ['a1']);
-
-    // 10. Retry action retries a1 and restores all-safe status.
-    await controller.retryItem('a1');
-    expect(retried, [
-      ['a1'],
-    ]);
-    expect(controller.notYetItems, isEmpty);
-    expect(
-      controller.devices.single.headline,
-      'All 3 photos on this phone are safe',
-    );
-  });
-
-  test(
-    'emits determinate progress messages while checking a large library',
-    () async {
-      final seenMessages = <String>[];
-      final seenFractions = <double?>[];
-      late BackupStatusController controller;
-      controller = BackupStatusController(
-        checkHashes: (hashes, {onProgress}) async {
-          onProgress?.call(0, 100000);
-          onProgress?.call(1000, 100000);
-          onProgress?.call(50000, 100000);
-          onProgress?.call(100000, 100000);
-          return const BackupHashesResult(
-            known: {},
-            indexComplete: true,
-            hashEpoch: 99,
-          );
-        },
-      );
-      controller.addListener(() {
-        if (controller.progressMessage != null) {
-          seenMessages.add(controller.progressMessage!);
-          seenFractions.add(controller.progressFraction);
-        }
-      });
-      addTearDown(controller.dispose);
-
-      await controller.verifyHashes(['h1', 'h2']);
-      expect(seenMessages, [
-        'Checking 0 of 100,000 photos…',
-        'Checking 1,000 of 100,000 photos…',
-        'Checking 50,000 of 100,000 photos…',
-        'Checking 100,000 of 100,000 photos…',
-      ]);
-      expect(seenFractions, [0.0, 0.01, 0.5, 1.0]);
-      expect(controller.progressMessage, isNull);
-    },
-  );
-
-  test('surfaces Errors.backupStatus when retry fails', () async {
-    final controller = BackupStatusController(
+      listStatus: () async => const BackupDevicesStatusResponse(devices: []),
       retryItems: (_) async => throw const ApiException(500),
     );
     addTearDown(controller.dispose);
-    controller.setLocalRecords([
-      BackupStatusPhotoRecord(
-        id: 'fail-1',
-        libraryId: 'personal',
-        libraryName: 'Personal library',
-        fileName: 'IMG_1.JPG',
-        sha256: 'h1',
-        modified: now,
-        waitingForWifi: true,
-      ),
-    ]);
 
+    await controller.load();
     await controller.retryItem('fail-1');
     expect(controller.errorAction, 'retry that photo');
     expect(
       Errors.backupStatus(controller.error, controller.errorAction),
       isNotEmpty,
     );
+    expect(controller.notYetItems.map((i) => i.id), ['fail-1']);
   });
 
   test('surfaces Errors.backupStatus on load and forget failures', () async {
@@ -442,5 +423,278 @@ void main() {
       ledger.entry('indexing-photo', PhoneBackupFile.mainPart)?.removedOnQuark,
       isFalse,
     );
+  });
+
+  test(
+    'loads pending records after checkLibrary on first open and preserves '
+    '4,211 of 4,212 safe counts across device and library cards (#6026)',
+    () async {
+      final t0 = DateTime(2026, 12, 24, 10);
+      final t1 = DateTime(2026, 12, 24, 11);
+      final ledger = InMemoryPhoneBackupLedger();
+      for (var i = 0; i < 4211; i++) {
+        await ledger.record(
+          PhoneBackupLedgerEntry(
+            assetId: 'safe-$i',
+            part: PhoneBackupFile.mainPart,
+            modified: t0,
+            size: 100,
+            sha256: 'sha-safe-$i',
+            path: 'Phone backup/safe-$i.jpg',
+          ),
+        );
+      }
+      // Record an earlier version of edited-1 so status classifies it as edited.
+      await ledger.record(
+        PhoneBackupLedgerEntry(
+          assetId: 'edited-1',
+          part: PhoneBackupFile.mainPart,
+          modified: t0,
+          size: 100,
+          sha256: 'sha-edited-old',
+          path: 'Phone backup/edited-1.jpg',
+        ),
+      );
+
+      final phone = PhoneBackupController(
+        background: FakePhoneBackupBackground.unavailable(),
+        openLedger: (_) async => ledger,
+        openSessions: (_) async => InMemoryUploadSessionStore(),
+        loadSettings: (_) async => const PhoneBackupSettings(
+          enabled: true,
+          serial: '',
+          phoneName: "Mom's iPhone",
+        ),
+        getSharedLibrary: () async => const SharedLibrary.off(),
+        access: ({bool request = false}) async => PhoneBackupAccess.full,
+        knownHashesStatus: (hashes) async => BackupHashesResult(
+          known: hashes.toSet(),
+          indexComplete: true,
+          hashEpoch: 5,
+        ),
+        listDevices: () async => const [],
+        listAssets: () async => [
+          for (var i = 0; i < 4211; i++)
+            PhoneBackupAsset(id: 'safe-$i', modified: t0, created: t0),
+          PhoneBackupAsset(id: 'edited-1', modified: t1, created: t0),
+        ],
+        account: () => (key: 'quark-ada', home: '/users/ada'),
+        isSupported: () => true,
+      );
+      addTearDown(phone.dispose);
+
+      // Before first load(), phone.pending is null (checkLibrary has not run).
+      expect(phone.pending, isNull);
+
+      final reportedCounts = <String>[];
+      final status = BackupStatusController.forPhone(
+        phone,
+        deviceId: () async => 'phone-1',
+        platform: () => 'ios',
+        now: () => now,
+        reportLibrary:
+            (
+              id,
+              platform,
+              library, {
+              label,
+              backupEnabled,
+              targetSerial,
+              lastFinishedAt,
+            }) async {
+              reportedCounts.add(
+                '${library?.safeCount}/${library?.count}:${library?.pendingCount}',
+              );
+            },
+        listStatus: () async => const BackupDevicesStatusResponse(
+          library: BackupLibrarySummary(indexComplete: true, hashEpoch: 5),
+          devices: [],
+        ),
+      );
+      addTearDown(status.dispose);
+
+      await status.load();
+
+      expect(reportedCounts, ['4211/4212:1']);
+      expect(status.notYetItems.map((i) => i.id), ['edited-1']);
+      expect(status.notYetItems.single.reason, 'File changed since upload');
+      expect(status.devices.single.headline, '1 not yet on your Quark');
+      expect(
+        status.devices.single.detail,
+        '4,211 of 4,212 photos on this phone are safe.',
+      );
+      expect(status.libraries.single.headline, '1 not yet on your Quark');
+      expect(
+        status.libraries.single.detail,
+        '4,211 of 4,212 photos are safe. 1 changed since upload.',
+      );
+    },
+  );
+
+  test('retry never marks items safe when PhoneBackupController is offline, '
+      'waiting for Wi-Fi, missing drive, or rejected, and updates once '
+      'confirmed (#6026)', () async {
+    final t0 = DateTime(2026, 12, 24, 10);
+    final ledger = InMemoryPhoneBackupLedger();
+    await ledger.record(
+      PhoneBackupLedgerEntry(
+        assetId: 'safe-1',
+        part: PhoneBackupFile.mainPart,
+        modified: t0,
+        size: 8,
+        sha256: 'sha-safe-1',
+        path: 'Phone backup/safe-1.jpg',
+      ),
+    );
+
+    var onWifi = false;
+    var offline = false;
+    var rejectChunks = false;
+    var driveOnline = true;
+    var settings = const PhoneBackupSettings(
+      enabled: true,
+      serial: '',
+      phoneName: 'Pixel 8',
+      wifiOnly: true,
+    );
+    final uploadClient = FakeResumableUploadClient();
+    uploadClient.intercept = (attempt, start, end) async {
+      if (offline) throw const SocketException('Network unreachable');
+      if (rejectChunks) {
+        return const ChunkRejected(statusCode: 500, message: 'server error');
+      }
+      return null;
+    };
+
+    final phone = PhoneBackupController(
+      background: FakePhoneBackupBackground.unavailable(),
+      client: uploadClient,
+      openLedger: (_) async => ledger,
+      openSessions: (_) async => InMemoryUploadSessionStore(),
+      loadSettings: (_) async => settings,
+      getSharedLibrary: () async => const SharedLibrary.off(),
+      access: ({bool request = false}) async => PhoneBackupAccess.full,
+      isOnWifi: () async => onWifi,
+      chunkRetryBackoff: Duration.zero,
+      knownHashesStatus: (hashes) async {
+        if (offline) throw const SocketException('Network unreachable');
+        return BackupHashesResult(
+          known: hashes.where((h) => h == 'sha-safe-1').toSet(),
+          indexComplete: true,
+          hashEpoch: 3,
+        );
+      },
+      setModifiedTime: (path, {serial, required modifiedAt}) async {},
+      listDevices: () async => [
+        if (driveOnline)
+          const StorageDevice(
+            name: 'Family Drive',
+            serial: 'usb-1',
+            devicePath: '/dev/sda1',
+            mountPoint: '/mnt/usb-1',
+            fileSystem: 'ext4',
+            model: 'USB',
+            totalBytes: 1000000,
+            usedBytes: 100,
+            availableBytes: 999900,
+            isInternal: false,
+            isEnabled: true,
+          ),
+      ],
+      listAssets: () async => [
+        PhoneBackupAsset(id: 'safe-1', modified: t0, created: t0),
+        PhoneBackupAsset(id: 'pending-1', modified: t0, created: t0),
+      ],
+      openAsset: (asset) async => PhoneBackupFiles([
+        PhoneBackupFile(
+          part: PhoneBackupFile.mainPart,
+          name: 'IMG_0002.JPG',
+          source: FakeUploadChunkSource(8),
+          hash: () async => 'sha-${asset.id}',
+        ),
+      ], release: () async {}),
+      account: () => (key: 'quark-ada', home: '/users/ada'),
+      isSupported: () => true,
+    );
+    addTearDown(phone.dispose);
+
+    final reportedSafeCounts = <int?>[];
+    final status = BackupStatusController.forPhone(
+      phone,
+      deviceId: () async => 'phone-1',
+      platform: () => 'android',
+      now: () => now,
+      reportLibrary:
+          (
+            id,
+            platform,
+            library, {
+            label,
+            backupEnabled,
+            targetSerial,
+            lastFinishedAt,
+          }) async {
+            reportedSafeCounts.add(library?.safeCount);
+          },
+      listStatus: () async => const BackupDevicesStatusResponse(
+        library: BackupLibrarySummary(indexComplete: true, hashEpoch: 3),
+        devices: [],
+      ),
+    );
+    addTearDown(status.dispose);
+
+    await status.load();
+    expect(status.notYetItems.map((i) => i.id), ['pending-1']);
+    expect(status.devices.single.headline, '1 not yet on your Quark');
+    expect(
+      status.devices.single.detail,
+      '1 of 2 photos on this phone are safe.',
+    );
+
+    // 1. Retry while waiting for Wi-Fi.
+    await status.retryItem('pending-1');
+    expect(status.notYetItems.map((i) => i.id), ['pending-1']);
+    expect(status.notYetItems.single.reason, 'Waiting for Wi-Fi');
+    expect(status.devices.single.headline, '1 not yet on your Quark');
+
+    // 2. Retry all while target USB drive is unplugged.
+    onWifi = true;
+    driveOnline = false;
+    settings = settings.copyWith(serial: 'usb-1');
+    await status.retryAllNotYet();
+    expect(status.notYetItems.map((i) => i.id), ['pending-1']);
+    expect(status.notYetItems.single.reason, 'Waiting for storage drive');
+    expect(
+      status.devices.single.headline,
+      'Waiting for its storage device to be plugged in',
+    );
+
+    // 3. Retry while offline (Quark unreachable).
+    driveOnline = true;
+    settings = settings.copyWith(serial: '');
+    offline = true;
+    await status.retryItem('pending-1');
+    expect(status.notYetItems.map((i) => i.id), ['pending-1']);
+    expect(status.devices.single.headline, '1 not yet on your Quark');
+
+    // 4. Retry when upload chunk is rejected by server (records failure).
+    offline = false;
+    rejectChunks = true;
+    await status.retryItem('pending-1');
+    expect(status.notYetItems.map((i) => i.id), ['pending-1']);
+    expect(status.notYetItems.single.reason, "Your Quark didn't accept it");
+    expect(status.devices.single.headline, "1 couldn't be backed up");
+    expect(status.devices.single.detail, '1 photo is safe.');
+
+    // 5. Retry once server accepts upload -> confirmed in ledger, now safe.
+    rejectChunks = false;
+    await status.retryFailed();
+    expect(status.notYetItems, isEmpty);
+    expect(
+      status.devices.single.headline,
+      'All 2 photos on this phone are safe',
+    );
+    expect(status.libraries.single.headline, 'All 2 photos are safe');
+    expect(reportedSafeCounts, [1, 2]);
   });
 }

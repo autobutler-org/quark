@@ -5,8 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/backup_status_controller.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/controllers/photo_backup_controller.dart';
-import 'package:quark/models/backup_status.dart';
-import 'package:quark/models/phone_backup.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
@@ -25,14 +23,24 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// first, and its photos stay on the Quark.
 class PhotoBackupPage extends StatefulWidget {
   /// Creates the page.
-  const PhotoBackupPage({super.key, this.controller, this.statusController});
+  const PhotoBackupPage({
+    super.key,
+    this.controller,
+    this.statusController,
+    this.phoneController,
+  });
 
   /// Optional legacy controller override kept for existing tests.
   final PhotoBackupController? controller;
 
-  /// Optional unified status controller override, for tests. Null creates the
-  /// real [BackupStatusController].
+  /// Optional unified status controller override, for tests. Null creates a
+  /// [BackupStatusController] wired to [phoneController] or
+  /// [PhoneBackupController.instance].
   final BackupStatusController? statusController;
+
+  /// Optional phone backup controller override when creating a default
+  /// [BackupStatusController], for tests.
+  final PhoneBackupController? phoneController;
 
   @override
   State<PhotoBackupPage> createState() => _PhotoBackupPageState();
@@ -45,80 +53,9 @@ class _PhotoBackupPageState extends State<PhotoBackupPage>
       widget.controller != null
       ? null
       : (widget.statusController ??
-            BackupStatusController(
-              readLocalPhone: _readLivePhoneSnapshot,
-              readLocalRecords: _readLivePhoneRecords,
+            BackupStatusController.forPhone(
+              widget.phoneController ?? PhoneBackupController.instance,
             ));
-
-  static Future<List<BackupStatusPhotoRecord>?> _readLivePhoneRecords() async {
-    final phone = PhoneBackupController.instance;
-    if (!phone.isSupported) return null;
-    final pending = phone.pending;
-    if (pending == null || pending.isEmpty) return const [];
-    final isShared = phone.settings.toSharedLibrary;
-    final libraryId = isShared ? 'shared_library' : 'personal';
-    final libraryName = isShared ? 'Shared library' : 'Personal library';
-    final libraryKind = isShared
-        ? BackupLibraryKind.sharedLibrary
-        : BackupLibraryKind.personal;
-    final waitingWifi = phone.status.phase == PhoneBackupPhase.waitingForWifi;
-    return [
-      for (final item in pending)
-        BackupStatusPhotoRecord(
-          id: item.asset.id,
-          libraryId: libraryId,
-          libraryName: libraryName,
-          libraryKind: libraryKind,
-          fileName: item.failure?.name.isNotEmpty == true
-              ? item.failure!.name
-              : item.asset.id,
-          sha256: '',
-          modified: item.asset.modified,
-          isSafe: false,
-          removedOnQuark: item.state == PhoneBackupItemState.removedFromQuark,
-          waitingOnICloud: item.state == PhoneBackupItemState.waitingOnICloud,
-          waitingForWifi:
-              waitingWifi && item.state == PhoneBackupItemState.waiting,
-          waitingForDrive: phone.hasUnavailableDrive,
-          uploading: item.state == PhoneBackupItemState.uploading,
-          failureReason: item.failure?.reason,
-        ),
-    ];
-  }
-
-  static Future<LocalPhoneBackupSnapshot?> _readLivePhoneSnapshot() async {
-    final phone = PhoneBackupController.instance;
-    if (!phone.isSupported) return null;
-    await phone.load();
-    await phone.checkLibrary();
-    final pending = phone.pending;
-    final total = phone.listedCount ?? phone.status.total;
-    final pendingCount = pending?.length ?? 0;
-    final removedCount = pending == null
-        ? 0
-        : pending
-              .where((p) => p.state == PhoneBackupItemState.removedFromQuark)
-              .length;
-    final safeCount = total >= pendingCount ? total - pendingCount : 0;
-    return LocalPhoneBackupSnapshot(
-      label: phone.settings.phoneName,
-      backupEnabled: phone.settings.enabled,
-      access: backupLibraryAccessFromPhone(phone.photoAccess),
-      libraryCount: total,
-      safeCount: safeCount,
-      pendingCount: pendingCount,
-      targetSerial: phone.settings.serial ?? '',
-      targetDriveName: phone.deviceName,
-      targetDriveOnline: !phone.hasUnavailableDrive,
-      isUploading: phone.isRunning,
-      failedCount: phone.failures.length,
-      waitingICloudCount: phone.status.waitingOnICloud,
-      removedOnQuarkCount: removedCount,
-      newestSafeAt: phone.newestCapture,
-      lastFinishedAt: phone.lastFinishedAt,
-      isQuarkUnverified: phone.isQuarkUnverified,
-    );
-  }
 
   @override
   Future<void> refresh() =>
@@ -211,13 +148,10 @@ class _PhotoBackupPageState extends State<PhotoBackupPage>
                 onRetryItem: (id) => unawaited(statusController.retryItem(id)),
                 onRetryNotYetAll: () =>
                     unawaited(statusController.retryAllNotYet()),
-                onBackUpNow: (_) =>
-                    unawaited(PhoneBackupController.instance.backUpPending()),
-                onRetryAll: (_) =>
-                    unawaited(PhoneBackupController.instance.retryAll()),
-                onChangeAccess: (_) => unawaited(
-                  PhoneBackupController.instance.changeAllowedPhotos(),
-                ),
+                onBackUpNow: (_) => unawaited(statusController.backUpNow()),
+                onRetryAll: (_) => unawaited(statusController.retryFailed()),
+                onChangeAccess: (_) =>
+                    unawaited(statusController.changeAllowedPhotos()),
                 onForget: _forget,
                 forgettingId: statusController.forgettingId,
               ),

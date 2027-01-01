@@ -591,6 +591,7 @@ BackupNotYetReason backupStatusNotYetReasonOf(BackupStatusPhotoRecord record) {
     };
   }
   if (record.removedOnQuark) return BackupNotYetReason.deletedOnQuark;
+  if (record.uploading) return BackupNotYetReason.uploading;
   final changedAfterUpload =
       (record.uploadedSha256 != null &&
           record.sha256.isNotEmpty &&
@@ -600,23 +601,24 @@ BackupNotYetReason backupStatusNotYetReasonOf(BackupStatusPhotoRecord record) {
   if (changedAfterUpload) return BackupNotYetReason.fileChangedSinceUpload;
   if (record.waitingOnICloud) return BackupNotYetReason.waitingOnICloud;
   if (record.waitingForDrive) return BackupNotYetReason.waitingForDrive;
-  if (record.uploading) return BackupNotYetReason.uploading;
   if (record.waitingForWifi) return BackupNotYetReason.waitingForWifi;
   return BackupNotYetReason.waitingToBackUp;
 }
 
 /// Builds a [BackupStatusLibraryItem] for one local phone library or shared
-/// album from its live [records] (#3701).
+/// album from its live [records] and any [baseSafeCount] of already-backed-up
+/// items not materialized in [records] (#3701, #6026).
 BackupStatusLibraryItem backupStatusLibraryItemFromRecords({
   required String id,
   required String name,
   required BackupLibraryKind kind,
   required List<BackupStatusPhotoRecord> records,
+  int baseSafeCount = 0,
   String ownerUsername = '',
   bool selected = false,
 }) {
-  final total = records.length;
-  var safe = 0;
+  var safe = baseSafeCount;
+  var notYet = 0;
   var failed = 0;
   var waitingWifi = 0;
   var changed = 0;
@@ -626,13 +628,14 @@ BackupStatusLibraryItem backupStatusLibraryItemFromRecords({
       safe++;
       continue;
     }
+    notYet++;
     if (record.failureReason != null) failed++;
     final reason = backupStatusNotYetReasonOf(record);
     if (reason == BackupNotYetReason.waitingForWifi) waitingWifi++;
     if (reason == BackupNotYetReason.fileChangedSinceUpload) changed++;
     if (reason == BackupNotYetReason.deletedOnQuark) deletedOnQuark++;
   }
-  final notYet = total - safe;
+  final total = safe + notYet;
   final kindLabel = backupStatusLibraryKindLabel(kind);
   final ownerNote = ownerUsername.isNotEmpty ? 'Shared by $ownerUsername' : '';
 

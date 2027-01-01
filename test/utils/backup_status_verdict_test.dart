@@ -364,6 +364,38 @@ void main() {
     });
 
     test('builds per-library items for local records and shared albums', () {
+      final mixed = backupStatusLibraryItemFromRecords(
+        id: 'personal',
+        name: 'Personal library',
+        kind: BackupLibraryKind.personal,
+        baseSafeCount: 4211,
+        records: [
+          BackupStatusPhotoRecord(
+            id: 'pending-1',
+            libraryId: 'personal',
+            libraryName: 'Personal library',
+            fileName: 'IMG_4212.JPG',
+            modified: now,
+            waitingForWifi: true,
+          ),
+        ],
+      );
+      expect(mixed.headline, '1 not yet on your Quark');
+      expect(
+        mixed.detail,
+        '4,211 of 4,212 photos are safe. 1 waiting for Wi-Fi.',
+      );
+
+      final allSafe = backupStatusLibraryItemFromRecords(
+        id: 'personal',
+        name: 'Personal library',
+        kind: BackupLibraryKind.personal,
+        baseSafeCount: 4212,
+        records: const [],
+      );
+      expect(allSafe.headline, 'All 4,212 photos are safe');
+      expect(allSafe.tone, BackupStatusTone.safe);
+
       final albumItem = backupStatusLibraryItemFromBucket(
         const BackupLibraryBucket(
           id: 'album:5',
