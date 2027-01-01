@@ -55,6 +55,32 @@ void main() {
       },
     );
 
+    test(
+      'verifies the home address a scanned app link names (#6091)',
+      () async {
+        final verified = <String>[];
+        final controller = PairQuarkController(
+          uri: Uri.parse('quark://app/connect?h=quark.local&id=$expectedId'),
+          isWeb: false,
+          verifyPairing: (link) async {
+            verified.add('${link.address} ${link.quarkId}');
+            return const ServerIdentity(
+              name: 'Home',
+              publicKey: publicKey,
+              quarkId: expectedId,
+            );
+          },
+          saveQuark: (_, _) async {},
+        );
+        addTearDown(controller.dispose);
+
+        await controller.pair();
+
+        expect(controller.done, isTrue);
+        expect(verified, ['https://quark.local $expectedId']);
+      },
+    );
+
     test('saves nothing on mismatch and records the mismatch error', () async {
       var saved = false;
       final controller = PairQuarkController(
@@ -113,38 +139,44 @@ void main() {
     );
   });
 
-  testWidgets('/connect?id=... passes authRedirect without session or terms', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({'hosts': '[]'});
-    await AppSettings.instance.load();
-    while (AppSettings.instance.hosts.isNotEmpty) {
-      await AppSettings.instance.removeHost(
-        AppSettings.instance.hosts.length - 1,
+  for (final location in [
+    '${AppRoutes.connect}?id=$expectedId',
+    // The Connect a device QR code, as a phone's camera hands it over (#6091).
+    'quark://app${AppRoutes.connect}?h=quark.local&id=$expectedId',
+  ]) {
+    testWidgets('$location passes authRedirect without session or terms', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({'hosts': '[]'});
+      await AppSettings.instance.load();
+      while (AppSettings.instance.hosts.isNotEmpty) {
+        await AppSettings.instance.removeHost(
+          AppSettings.instance.hosts.length - 1,
+        );
+      }
+
+      final router = GoRouter(
+        initialLocation: location,
+        redirect: authRedirect,
+        routes: [
+          GoRoute(
+            path: AppRoutes.connect,
+            builder: (_, _) => const Scaffold(body: Text('pairing-view')),
+          ),
+          GoRoute(
+            path: AppRoutes.login,
+            builder: (_, _) => const Scaffold(body: Text('login-view')),
+          ),
+          GoRoute(
+            path: AppRoutes.terms,
+            builder: (_, _) => const Scaffold(body: Text('terms-view')),
+          ),
+        ],
       );
-    }
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpAndSettle();
 
-    final router = GoRouter(
-      initialLocation: '${AppRoutes.connect}?id=$expectedId',
-      redirect: authRedirect,
-      routes: [
-        GoRoute(
-          path: AppRoutes.connect,
-          builder: (_, _) => const Scaffold(body: Text('pairing-view')),
-        ),
-        GoRoute(
-          path: AppRoutes.login,
-          builder: (_, _) => const Scaffold(body: Text('login-view')),
-        ),
-        GoRoute(
-          path: AppRoutes.terms,
-          builder: (_, _) => const Scaffold(body: Text('terms-view')),
-        ),
-      ],
-    );
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
-    await tester.pumpAndSettle();
-
-    expect(find.text('pairing-view'), findsOneWidget);
-  });
+      expect(find.text('pairing-view'), findsOneWidget);
+    });
+  }
 }

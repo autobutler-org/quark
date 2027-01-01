@@ -1086,20 +1086,34 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v1/phot
 **Steps:**
 
 1. Find the **Connect a device** section at the top of the tab.
-2. Scan the code with a phone's camera.
-3. On a computer, copy the link instead and open it there.
-4. Tap **Copy a note for your household** and send the note to someone in the house.
+2. Scan the code with the camera of an iPhone or Android phone that has the Quark app, from a closed app, from the
+   app in the background, and while the app shows another Quark.
+3. Scan it with a phone that does not have the app, and tap **Get it here** under the code.
+4. On a computer, copy the link instead and open it there.
+5. Tap **Copy a note for your household** and send the note to someone in the house.
 
 **Expected result:**
 
 - The section shows **Your Quark is at** with the Quark's home address (its name under `.local`, such as
-  `https://quark.local`), a QR code, the same link written out, and the **Quark ID**, a short code in four groups of
-  four such as `ABCD-EFGH-IJKL-MNOP` (#3217).
+  `https://quark.local`), a QR code with "Scan with the Quark app on your phone. No app yet? **Get it here**" under
+  it, the link for a computer written out, and the **Quark ID**, a short code in four groups of four such as
+  `ABCD-EFGH-IJKL-MNOP` (#3217).
 - The address, the link and the note each have a copy button; on a plain-HTTP web page, where the browser blocks the
   clipboard, the buttons are off and the text can still be selected.
-- The code and the link are the home address followed by `/connect?id=` and the Quark ID. They carry nothing that
-  signs anyone in: no password, session or one-time code. Opening one lands on the account's first app, after
-  signing in when needed.
+- The code is a link in the app's own scheme, `quark://app/connect?h=<home host>&id=<Quark ID>` (with `s=http` and
+  `p=<port>` only when the Quark serves plain HTTP or on another port), so the phone's camera offers to open it in the
+  Quark app rather than a browser (#6091). A phone never hands a `.local` web address to an app, which is why the
+  code is not the web link.
+- Step 2 opens the Quark app on its pairing screen for that Quark every time, whether the app was closed, in the
+  background or showing another Quark. The app checks the Quark ID before saving the Quark, as a pasted pairing link
+  does (#4873), then goes on to terms and sign-in. A code whose host is not on the home network saves nothing and
+  says the link cannot be used.
+- In step 3 the camera finds nothing it can open. The section still shows the address and the link as text, and
+  **Get it here** opens the page the Quark app is downloaded from.
+- The written-out link is the home address followed by `/connect?id=` and the Quark ID. Opening it in a browser
+  lands on the account's first app, after signing in when needed.
+- Neither the code nor the link carries anything that signs anyone in: no password, session, key or one-time code,
+  only the home address and the Quark ID.
 - The ID is the same every time and on every device. It comes from a key the Quark makes once and keeps in its data
   directory, and the section says not to sign in on a device that shows a different ID for the Quark.
 - The note reads "Our Quark is at … Its ID is …" with the same warning, and holds no link to scan.
@@ -1109,7 +1123,10 @@ calls answer them 403. Anyone may read which map is installed (`GET /api/v1/phot
 **Notes:**
 
 - `GET /api/v1/identity` lets a client check the ID: it signs a random challenge the client sends with the Quark's
-  key, needs no session, and shares the sign-in rate limit. The apps and the browser extension do not check it yet.
+  key, needs no session, and shares the sign-in rate limit. The apps check it when they pair (#4873); the browser
+  extension does not yet.
+- On Android the app's intent filter names the `/connect` path beside `/add-quark` and `/invite`, because a release
+  build ignores a scanned link that no filter covers (#6018). iOS registers the `quark` scheme for every path.
 
 ---
 

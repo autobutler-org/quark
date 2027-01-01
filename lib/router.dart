@@ -10,6 +10,7 @@ import 'package:quark/controllers/phone_backup_offer_controller.dart';
 import 'package:quark/models/book_group.dart';
 import 'package:quark/models/calendar_view.dart';
 import 'package:quark/models/connect_link.dart';
+import 'package:quark/models/pairing_link.dart';
 import 'package:quark/models/invite_link.dart';
 import 'package:quark/models/trash_item.dart';
 import 'package:quark/pages/account_and_data_page.dart';
@@ -460,7 +461,7 @@ class AppRoutes {
   /// Where a connect QR code opens in the app on a phone (#2345): its
   /// `quark://app/add-quark?...` link, routed by path. Open with no session
   /// and no Quark saved, since saving one is what it does. Not [connect], the
-  /// browser pairing link (#3217), which opens in a browser rather than here.
+  /// pairing link Settings shows under Connect a device (#3217, #6091).
   static const addQuark = ConnectLink.path;
 
   /// Where a family member's invitation QR code or link opens (#4450):
@@ -523,11 +524,13 @@ class AppRoutes {
   /// unlocked rather than signed in (#4722).
   static const displayUnlockParam = 'unlock';
 
-  /// The pairing link Settings shows under Connect a device, as a QR code
-  /// and as a link (#3217): the Quark's home address with its ID in `id`. A
-  /// phone's camera opens it in the browser, which lands on the account's
-  /// landing page here, signing in first when needed.
-  static const connect = '/connect';
+  /// The pairing link Settings shows under Connect a device (#3217, #6091),
+  /// which checks the Quark's ID before saving it (#4873). Written out, it is
+  /// the Quark's home address with its ID in `id`, for a laptop's browser. As a
+  /// QR code it is `quark://app/connect?h=<home host>&id=<Quark ID>`, which a
+  /// phone's camera opens in the app, routed by path like [addQuark]
+  /// (`PairingLink`).
+  static const connect = PairingLink.path;
   static const terms = '/terms';
 
   /// The in-app Privacy Policy and security disclosures (#3988). Always
@@ -1663,7 +1666,10 @@ final router = GoRouter(
       redirect: (context, state) => state.uri.queryParameters.containsKey('id')
           ? null
           : destinationAfterSignIn(null),
-      builder: (context, state) => PairQuarkPage(uri: state.uri),
+      // Keyed by the link, so scanning another Quark's code while this page
+      // shows pairs with that one rather than keeping the first (#6091).
+      builder: (context, state) =>
+          PairQuarkPage(key: ValueKey(state.uri.toString()), uri: state.uri),
     ),
     GoRoute(
       path: AppRoutes.displaySignIn,

@@ -121,7 +121,7 @@ class ConnectLink {
     // the app anywhere else.
     final hosts = [
       for (final h in query['h'] ?? const <String>[])
-        if (_isHost(h.trim())) h.trim().toLowerCase(),
+        if (isBareHost(h.trim())) h.trim().toLowerCase(),
     ].where(isLocalTrustHost).toList();
     final scheme = one('s') ?? 'https';
     final portText = one('p');
@@ -177,13 +177,13 @@ class ConnectLink {
     }
   }
 
-  /// A bare host name or IPv4 address: nothing that could smuggle a path,
-  /// user info or port into the address built from it.
   static final _hostPattern = RegExp(
     r'^[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?$',
   );
 
-  static bool _isHost(String host) => _hostPattern.hasMatch(host);
+  /// Whether [host] is a bare host name or IPv4 address: nothing that could
+  /// smuggle a path, user info or port into the address built from it.
+  static bool isBareHost(String host) => _hostPattern.hasMatch(host);
 
   static bool _isIpv4(String host) =>
       RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(host);
