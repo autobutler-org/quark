@@ -31,7 +31,9 @@ void main() {
       'two-factor seed', (tester, size) async {
     await pumpAt(tester, details(), size: size);
 
+    expect(find.text('Username or email'), findsOneWidget);
     expect(find.text('grace'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
     expect(find.text('hunter22'), findsNothing);
     expect(find.text('••••••••'), findsOneWidget);
     expect(find.text('https://github.com'), findsOneWidget);
@@ -147,7 +149,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Username'), findsNothing);
+    expect(find.text('Username or email'), findsNothing);
     expect(find.text('Password'), findsNothing);
     expect(find.byKey(const ValueKey('vault_passkey_section')), findsOneWidget);
     expect(

@@ -47,27 +47,54 @@ void main() {
     expect(find.text('github.com'), findsOneWidget);
     expect(find.byKey(const ValueKey('vault_folder_all')), findsOneWidget);
     expect(find.byKey(const ValueKey('vault_folder_11')), findsOneWidget);
-    expect(find.text('No passwords yet'), findsNothing);
+    expect(find.text('No logins yet'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  testBothViewports('says the vault is empty', (tester, size) async {
+  testBothViewports('says the vault is empty with an example login', (
+    tester,
+    size,
+  ) async {
     await pumpAt(
       tester,
       list(entries: const [], folders: const [], vaultIsEmpty: true),
       size: size,
     );
 
-    expect(find.text('No passwords yet'), findsOneWidget);
+    expect(find.text('No logins yet'), findsOneWidget);
+    expect(
+      find.text(
+        'Save how you sign in to a website or app. For example:\n'
+        'Name for this login: Work email\n'
+        'Username or email: sam@example.com\n'
+        'Password: the one for that email account\n\n'
+        'Add a login, or import them from another password manager.',
+      ),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('vault_folder_all')), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testTextScales('empty vault example holds together at large text', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      list(entries: const [], folders: const [], vaultIsEmpty: true),
+      size: size,
+    );
+
+    expect(find.text('No logins yet'), findsOneWidget);
+    await expectHoldsTogether(tester, size);
   });
 
   testWidgets('says a search matched nothing', (tester) async {
     await pumpAt(tester, list(entries: const []));
 
     expect(find.text('No matching entries'), findsOneWidget);
-    expect(find.text('No passwords yet'), findsNothing);
+    expect(find.text('No logins yet'), findsNothing);
   });
 
   testWidgets('reports the search, the folder and the entry', (tester) async {

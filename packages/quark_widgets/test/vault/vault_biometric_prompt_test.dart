@@ -36,6 +36,7 @@ void main() {
       find.byKey(const ValueKey('vault_biometric_use_password')),
       findsOneWidget,
     );
+    expect(find.text('Use Quark password instead'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

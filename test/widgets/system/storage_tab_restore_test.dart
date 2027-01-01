@@ -441,7 +441,7 @@ void main() {
         expect(
           find.text(
             'After a move to new hardware, each person unlocks their vault '
-            'with the password they had when the backup was taken.',
+            'with the Quark password they had when the backup was taken.',
           ),
           findsOneWidget,
         );
@@ -472,7 +472,7 @@ void main() {
       expect(
         find.text(
           'Restored 2 vaults and 5 entries. alice and bob unlock with the '
-          'password they had when the backup was taken.',
+          'Quark password they had when the backup was taken.',
         ),
         findsOneWidget,
       );

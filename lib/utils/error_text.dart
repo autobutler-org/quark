@@ -2313,7 +2313,7 @@ abstract final class Errors {
   /// the account's vault key (#3461). Nothing is sent to the Quark to check
   /// it; the key simply doesn't decrypt.
   static const String vaultWrongPassword =
-      "That password doesn't unlock your vault.";
+      "That Quark password doesn't unlock your vault.";
 
   /// Saving or deleting after the vault locked itself, which forgets its key.
   static const String vaultLocked =
@@ -2322,18 +2322,18 @@ abstract final class Errors {
   /// Setting up the vault with a password the account doesn't sign in with:
   /// the Quark re-confirms it and answers 403 (#3461).
   static const String vaultNotLoginPassword =
-      "That isn't your account password. The vault opens with the password "
-      'you sign in with.';
+      "That isn't your Quark password. The vault opens with the password "
+      'you sign in to Quark with.';
 
   /// Opening a vault restored onto new hardware with a password that is not
   /// the one it was backed up with. Nothing is sent to the Quark.
   static const String vaultWrongBackupPassword =
-      "That isn't the password this vault was backed up with.";
+      "That isn't the Quark password this vault was backed up with.";
 
   /// The sign-in password offered when wrapping a restored vault again, which
   /// the Quark refused, or which was left blank. The stored vault is unchanged.
   static const String vaultRewrapWrongPassword =
-      "That isn't the password you sign in with. Your vault was not changed.";
+      "That isn't your current Quark password. Your vault was not changed.";
 
   /// An import file over `VaultConfig.maxImportBytes`.
   static const String vaultImportTooLarge =
@@ -2351,23 +2351,25 @@ abstract final class Errors {
   /// Face ID, Touch ID, or fingerprint enrollments changed on this device, so
   /// the cached vault key was invalidated and deleted (#3595, #3706).
   static const String vaultBiometricChanged =
-      'Your fingerprints or face changed, so unlock with your password once.';
+      'Your fingerprints or face changed, so unlock with your Quark password '
+      'once.';
 
   /// The vault was replaced from another device, so the cached biometric key
   /// no longer opens it and was deleted (#3595, #3706).
   static const String vaultBiometricStale =
-      'Your vault changed on another device, so unlock with your password once.';
+      'Your vault changed on another device, so unlock with your Quark '
+      'password once.';
 
   /// A biometric check failed (for example after too many unsuccessful tries)
   /// without invalidating the stored key (#3595).
   static const String vaultBiometricFailed =
-      "Couldn't check your face or fingerprint. Try again, or use your "
+      "Couldn't check your face or fingerprint. Try again, or use your Quark "
       'password instead.';
 
   /// Biometric unlock is unavailable on this device right now (#3595).
   static const String vaultBiometricUnavailable =
       "Face or fingerprint unlock isn't available on this device right now. "
-      'Use your password instead.';
+      'Use your Quark password instead.';
 
   /// Turning on biometric unlock failed (#3595).
   static const String vaultBiometricEnableFailed =

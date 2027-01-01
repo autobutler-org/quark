@@ -27,7 +27,7 @@ class RestoreVaultDialog extends StatelessWidget {
         'Every vault in the backup must have its account here first, or '
             'nothing is restored.',
         'After a move to new hardware, each person unlocks their vault '
-            'with the password they had when the backup was taken.',
+            'with the Quark password they had when the backup was taken.',
       ],
     );
   }

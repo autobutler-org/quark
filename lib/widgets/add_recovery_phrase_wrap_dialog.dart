@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/add_recovery_phrase_wrap_controller.dart';
 import 'package:quark/utils/quark_widget.dart';
-import 'package:quark/widgets/settings/change_password/change_password_field.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 /// Dialog that asks for the account password and existing recovery phrase so
@@ -104,15 +103,19 @@ class _AddRecoveryPhraseWrapDialogState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Enter your password and recovery phrase so an account recovery '
-              'keeps your vault and messages. Quark checks both before storing '
-              'anything.',
+              'Enter your Quark password and recovery phrase so an account '
+              'recovery keeps your vault and messages. Quark checks both '
+              'before storing anything.',
             ),
             const SizedBox(height: 16),
-            ChangePasswordField(
-              keyPrefix: 'add_recovery_phrase_password',
-              label: 'Password',
+            QuarkPasswordField(
+              key: const ValueKey('add_recovery_phrase_password_field'),
               controller: _passwordController,
+              labelText: 'Quark password',
+              visibilityLabel: 'Quark password',
+              visibilityKey: const ValueKey(
+                'add_recovery_phrase_password_visibility',
+              ),
               autofillHints: const [AutofillHints.password],
               enabled: !widget.isWorking,
               autofocus: true,

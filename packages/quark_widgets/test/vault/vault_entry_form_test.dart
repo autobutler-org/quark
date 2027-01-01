@@ -25,10 +25,8 @@ void main() {
   FilledButton saveButton(WidgetTester tester) =>
       tester.widget(find.byKey(const ValueKey('vault_entry_save')));
 
-  testBothViewports('lays out every field without an exception', (
-    tester,
-    size,
-  ) async {
+  testBothViewports('lays out every field with clear labels, hints and helper '
+      'text without an exception', (tester, size) async {
     await pumpAt(
       tester,
       form(folders: const [VaultFolderItem(id: 1, name: 'Work')]),
@@ -46,7 +44,71 @@ void main() {
     ]) {
       expect(find.byKey(ValueKey(key)), findsOneWidget, reason: key);
     }
+
+    final expectedDecorations = <(String, String, String?, String?)>[
+      (
+        'vault_entry_name',
+        'Name for this login',
+        'e.g. Work email',
+        'What this login is for, like "Work email". Not your own name.',
+      ),
+      (
+        'vault_entry_url',
+        'Website',
+        'e.g. mail.example.com',
+        'The address where you sign in.',
+      ),
+      (
+        'vault_entry_username',
+        'Username or email for this login',
+        'e.g. sam@example.com',
+        'What you type to sign in there.',
+      ),
+      (
+        'vault_entry_password',
+        'Password for this login',
+        null,
+        'The password for that website or app, not your Quark password.',
+      ),
+      (
+        'vault_entry_totp',
+        'Two-factor secret',
+        null,
+        'The setup key the site shows for an authenticator app, not a '
+            '6-digit code.',
+      ),
+    ];
+
+    for (final (key, label, hint, helper) in expectedDecorations) {
+      final decorator = tester.widget<InputDecorator>(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(InputDecorator),
+        ),
+      );
+      expect(decorator.decoration.labelText, label, reason: key);
+      expect(decorator.decoration.hintText, hint, reason: key);
+      expect(decorator.decoration.helperText, helper, reason: key);
+      expect(find.text(label), findsOneWidget, reason: '$key label');
+      if (helper != null) {
+        expect(find.text(helper), findsOneWidget, reason: '$key helper');
+      }
+    }
+
     expect(tester.takeException(), isNull);
+  });
+
+  testTextScales('labels and helper text do not overflow or clip', (
+    tester,
+    size,
+  ) async {
+    await pumpAt(
+      tester,
+      form(folders: const [VaultFolderItem(id: 1, name: 'Work')]),
+      size: size,
+    );
+
+    await expectHoldsTogether(tester, size);
   });
 
   testWidgets('hides the folder field without folders, and save '

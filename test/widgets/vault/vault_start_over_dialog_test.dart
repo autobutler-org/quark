@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/widgets/vault/vault_start_over_dialog.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 import '../../support/tap_target_guidelines.dart' show setViewport;
 
@@ -27,6 +28,7 @@ void main() {
     setViewport(tester, size);
     await tester.pumpWidget(
       MaterialApp(
+        theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
         home: Scaffold(
           body: VaultStartOverDialog(
             onConfirm: confirmed.add,
@@ -45,11 +47,21 @@ void main() {
       final confirmed = <String>[];
       await pumpDialog(tester, size, confirmed, []);
 
+      expect(
+        find.textContaining(
+          'Do this only if your Quark password no longer opens the vault',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Quark password'), findsOneWidget);
+
       await tester.tap(confirm);
       await tester.pump();
       expect(confirmed, isEmpty);
 
       await tester.enterText(passwordField, 'hunter2');
+      await tester.pump();
+      await tester.ensureVisible(confirm);
       await tester.pump();
       await tester.tap(confirm);
       await tester.pump();

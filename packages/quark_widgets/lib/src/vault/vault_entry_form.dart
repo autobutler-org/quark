@@ -7,9 +7,13 @@ import '../core/quark_password_field.dart';
 import '../models/vault_entry_item.dart';
 import '../theme/quark_tokens.dart';
 
-/// The fields that create or edit a saved login: name, website, username,
-/// password (with show and generate), two-factor seed, notes and, when there
-/// are folders, the folder. Save is disabled until there is a name.
+/// The fields that create or edit a saved login: name for this login, website,
+/// username or email for this login, password for this login (with show and
+/// generate), two-factor secret, notes and, when there are folders, the
+/// folder. Each field carries a visible label and helper text (plus example
+/// hints where helpful) so a person knows it asks for the saved login's
+/// details rather than their own name or Quark password. Save is disabled
+/// until there is a name.
 ///
 /// What a save does, and where a generated password comes from, are the
 /// caller's: [onSave] gets the fields as a [VaultEntryDraft], and
@@ -133,7 +137,12 @@ class _VaultEntryFormState extends State<VaultEntryForm> {
             controller: _name,
             autofocus: widget.initial.name.isEmpty,
             decoration: const InputDecoration(
-              labelText: 'Name',
+              labelText: 'Name for this login',
+              hintText: 'e.g. Work email',
+              helperText:
+                  'What this login is for, like "Work email". Not your own '
+                  'name.',
+              helperMaxLines: 5,
               border: OutlineInputBorder(),
             ),
             onChanged: (_) => setState(() {}),
@@ -146,6 +155,9 @@ class _VaultEntryFormState extends State<VaultEntryForm> {
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'Website',
+              hintText: 'e.g. mail.example.com',
+              helperText: 'The address where you sign in.',
+              helperMaxLines: 5,
               border: OutlineInputBorder(),
             ),
           ),
@@ -155,7 +167,10 @@ class _VaultEntryFormState extends State<VaultEntryForm> {
             controller: _username,
             autocorrect: false,
             decoration: const InputDecoration(
-              labelText: 'Username or email',
+              labelText: 'Username or email for this login',
+              hintText: 'e.g. sam@example.com',
+              helperText: 'What you type to sign in there.',
+              helperMaxLines: 5,
               border: OutlineInputBorder(),
             ),
           ),
@@ -163,7 +178,11 @@ class _VaultEntryFormState extends State<VaultEntryForm> {
           QuarkPasswordField(
             key: const ValueKey('vault_entry_password'),
             controller: _password,
-            labelText: 'Password',
+            labelText: 'Password for this login',
+            helperText:
+                'The password for that website or app, not your Quark '
+                'password.',
+            helperMaxLines: 5,
             autofillHints: const [],
             visibilityKey: const ValueKey('vault_entry_reveal'),
             trailingBuilder: (context, reveal) => IconButton(
@@ -183,6 +202,10 @@ class _VaultEntryFormState extends State<VaultEntryForm> {
             autocorrect: false,
             decoration: const InputDecoration(
               labelText: 'Two-factor secret',
+              helperText:
+                  'The setup key the site shows for an authenticator app, not '
+                  'a 6-digit code.',
+              helperMaxLines: 5,
               border: OutlineInputBorder(),
             ),
           ),

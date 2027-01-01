@@ -171,12 +171,12 @@ enum CredentialProviderCopy {
 
   static let lockedNeedsSetupTitle = "Open Quark to unlock your vault"
   static func lockedNeedsSetupSubtitle(biometry: BiometryKind) -> String {
-    "Open Quark, unlock your vault with your password, and turn on \(biometry.shortName) unlock."
+    "Open Quark, unlock your vault with your Quark password, and turn on \(biometry.shortName) unlock."
   }
 
   static let biometryChangedTitle = "Unlock once in Quark"
   static let biometryChangedSubtitle =
-    "Your face or fingerprint settings changed. Open Quark and unlock your vault with your password once."
+    "Your face or fingerprint settings changed. Open Quark and unlock your vault with your Quark password once."
 
   static let needsRefreshTitle = "Refresh your logins in Quark"
   static let needsRefreshSubtitle =
@@ -191,7 +191,7 @@ enum CredentialProviderCopy {
     "Open Quark and unlock your vault, then try again."
 
   static let openQuarkFallbackNotice =
-    "Switch to the Quark app on your Home Screen and unlock your vault with your password."
+    "Switch to the Quark app on your Home Screen and unlock your vault with your Quark password."
 
   static let idleLockedTitle = "Vault locked"
   static func idleLockedSubtitle(biometry: BiometryKind) -> String {
