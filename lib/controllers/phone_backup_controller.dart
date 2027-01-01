@@ -537,9 +537,15 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// to the local ledger with [isQuarkUnverified] set if the Quark cannot be
   /// reached.
   ///
+  /// When [onProgress] is given, reports `(checked, total)` across bounded
+  /// `known-hashes` batches while reconciling recorded hashes.
+  ///
   /// Reads nothing while the phone lets the app see none, signed out, or off
   /// iOS and Android.
-  Future<void> checkLibrary({bool reconcile = true}) {
+  Future<void> checkLibrary({
+    bool reconcile = true,
+    void Function(int checked, int total)? onProgress,
+  }) {
     final account = _account();
     if (account == null || !_isSupported()) return Future<void>.value();
     final existing = _checkFuture;
@@ -555,6 +561,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
       account,
       () => identical(_checkFuture, check),
       reconcile: reconcile,
+      onProgress: onProgress,
     );
     _checkFuture = check;
     _notify();
@@ -565,6 +572,7 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
     PhoneBackupAccount account,
     bool Function() isCurrentCheck, {
     required bool reconcile,
+    void Function(int checked, int total)? onProgress,
   }) async {
     try {
       await _openFor(account.key);
@@ -586,7 +594,12 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
           reconcile &&
           !(_running && _runningAccountKey == account.key)) {
         try {
-          await _reconcileLedger(account.key, ledger, assets);
+          await _reconcileLedger(
+            account.key,
+            ledger,
+            assets,
+            onProgress: onProgress,
+          );
           if (!_isCurrentAccount(account.key)) return;
           _quarkUnverified = false;
         } catch (e) {
@@ -653,6 +666,30 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   /// Runs a backup of every item in [failures].
   Future<void> retryAll() =>
       retry([for (final failure in failures) failure.assetId]);
+
+  /// Subset of [assetIds] currently listed on this phone and confirmed held on
+  /// the Quark in the ledger at their current modification timestamp (excluding
+  /// items marked `removedOnQuark`).
+  Set<String> backedUpIds(Iterable<String> assetIds) {
+    final listed = _listed;
+    final ledger = _ledger;
+    if (listed == null ||
+        ledger == null ||
+        _photoAccess == PhoneBackupAccess.denied) {
+      return const {};
+    }
+    final byId = {for (final asset in listed) asset.id: asset};
+    return {
+      for (final id in assetIds)
+        if (byId[id] case final asset? when _isBackedUp(ledger, asset)) id,
+    };
+  }
+
+  /// Main-file ledger entry recorded for [assetId], or null when never backed
+  /// up. Lets backup status distinguish an edited phone photo from a brand-new
+  /// photo waiting to back up.
+  PhoneBackupLedgerEntry? mainLedgerEntry(String assetId) =>
+      _ledger?.entry(assetId, PhoneBackupFile.mainPart);
 
   /// Runs a backup now, and again each time the app returns to the
   /// foreground or the signed-in account changes. A run the connection
@@ -1688,8 +1725,9 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _reconcileLedger(
     String accountKey,
     PhoneBackupLedger ledger,
-    List<PhoneBackupAsset> assets,
-  ) async {
+    List<PhoneBackupAsset> assets, {
+    void Function(int checked, int total)? onProgress,
+  }) async {
     final current = <PhoneBackupLedgerEntry>[
       for (final asset in assets)
         for (final part in [
@@ -1701,9 +1739,11 @@ class PhoneBackupController extends ChangeNotifier with WidgetsBindingObserver {
             entry,
     ];
     if (current.isEmpty) return;
-    final res = await PhotoHashesService.knownHashesStatusBatched([
-      for (final entry in current) entry.sha256,
-    ], knownHashesStatus: _knownHashesStatus);
+    final res = await PhotoHashesService.knownHashesStatusBatched(
+      [for (final entry in current) entry.sha256],
+      knownHashesStatus: _knownHashesStatus,
+      onProgress: onProgress,
+    );
     if (!_isCurrentAccount(accountKey)) return;
     _indexComplete = res.indexComplete;
     _hasUnavailableDrive = res.unavailable.isNotEmpty;

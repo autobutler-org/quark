@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:quark/controllers/phone_backup_controller.dart';
 import 'package:quark/models/backup_status.dart';
@@ -6,7 +8,6 @@ import 'package:quark/models/photo_backup_device.dart';
 import 'package:quark/services/backup_device_identity.dart';
 import 'package:quark/services/device_photo_library.dart';
 import 'package:quark/services/photo_backup_service.dart';
-import 'package:quark/services/photo_hashes_service.dart';
 import 'package:quark/utils/backup_status_verdict.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/photo_backup_status.dart';
@@ -24,6 +25,9 @@ class LocalPhoneBackupSnapshot {
     required this.libraryCount,
     required this.safeCount,
     required this.pendingCount,
+    this.libraryId = 'personal',
+    this.libraryName = 'Personal library',
+    this.libraryKind = BackupLibraryKind.personal,
     this.targetSerial = '',
     this.targetDriveName,
     this.targetDriveOnline = true,
@@ -45,6 +49,16 @@ class LocalPhoneBackupSnapshot {
 
   /// Current OS photo-library access permission.
   final BackupLibraryAccess access;
+
+  /// Destination library identifier for automatic phone backup (`"personal"` or
+  /// `"shared_library"`).
+  final String libraryId;
+
+  /// Plain-English destination library name.
+  final String libraryName;
+
+  /// Category of the destination library.
+  final BackupLibraryKind libraryKind;
 
   /// Total photos and videos visible to Quark on this phone.
   final int libraryCount;
@@ -89,12 +103,18 @@ class LocalPhoneBackupSnapshot {
   final bool isQuarkUnverified;
 }
 
+typedef _LocalPhoneScanner =
+    Future<LocalPhoneBackupSnapshot?> Function({
+      required bool reconcile,
+      void Function(int checked, int total)? onProgress,
+    });
+
 /// Coordinates per-phone, per-library, and not-yet photo backup status in
-/// plain words (#3701): verifies content hashes in bounded batches with a
-/// progress message, skips redundant full checks when `hashEpoch` has not
-/// moved, recomputes counts incrementally after deletes and edits on the phone
-/// or Quark, builds the per-library view across personal/shared libraries and
-/// shared albums, and retries not-yet items.
+/// plain words (#3701, #6026): delegates hash reconciliation to
+/// [PhoneBackupController], forwards bounded batch-check progress, preserves
+/// full safe and pending counts alongside pending records, builds the
+/// per-library view across personal/shared libraries and shared albums, and
+/// retries not-yet items without marking unconfirmed uploads safe.
 ///
 /// Every service and platform dependency is an injectable function parameter
 /// with defaults pointing at the real static service methods, so unit tests
@@ -116,34 +136,111 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
         reportLibrary =
         PhotoBackupService.reportLibrary,
     Future<void> Function(String id) forgetDevice = PhotoBackupService.forget,
-    Future<BackupHashesResult> Function(
-          Iterable<String> hashes, {
-          void Function(int checked, int total)? onProgress,
-        })
-        checkHashes =
-        _defaultCheckHashes,
-    Future<void> Function(List<String> ids) retryItems = _defaultRetryItems,
+    Future<Set<String>> Function(List<String> ids) retryItems =
+        _defaultRetryItems,
     Future<LocalPhoneBackupSnapshot?> Function()? readLocalPhone,
     Future<List<BackupStatusPhotoRecord>?> Function()? readLocalRecords,
+    Future<DeviceLibrary?> Function({bool prompt}) readLibrary =
+        readDevicePhotoLibrary,
+    Future<void> Function()? changeAllowedPhotos,
+    Future<String> Function() deviceId = BackupDeviceIdentity.id,
+    String Function() platform = _defaultPlatform,
+    DateTime Function() now = DateTime.now,
+  }) : this._(
+         listStatus: listStatus,
+         reportLibrary: reportLibrary,
+         forgetDevice: forgetDevice,
+         retryItems: retryItems,
+         scanLocalPhone: readLocalPhone == null
+             ? null
+             : ({required reconcile, onProgress}) => readLocalPhone(),
+         readLocalRecords: readLocalRecords,
+         readLibrary: readLibrary,
+         changeAllowedPhotos: changeAllowedPhotos,
+         deviceId: deviceId,
+         platform: platform,
+         now: now,
+       );
+
+  /// Creates a controller wired directly to a live [PhoneBackupController] so
+  /// library reconciliation, batch progress, pending records, and confirmed
+  /// retries share one source of truth (#6026).
+  factory BackupStatusController.forPhone(
+    PhoneBackupController phone, {
+    Future<BackupDevicesStatusResponse> Function() listStatus =
+        PhotoBackupService.listStatus,
+    Future<void> Function(
+          String id,
+          String platform,
+          DeviceLibrary? library, {
+          String? label,
+          bool? backupEnabled,
+          String? targetSerial,
+          DateTime? lastFinishedAt,
+        })
+        reportLibrary =
+        PhotoBackupService.reportLibrary,
+    Future<void> Function(String id) forgetDevice = PhotoBackupService.forget,
     Future<DeviceLibrary?> Function({bool prompt}) readLibrary =
         readDevicePhotoLibrary,
     Future<String> Function() deviceId = BackupDeviceIdentity.id,
     String Function() platform = _defaultPlatform,
     DateTime Function() now = DateTime.now,
-    Duration rescanInterval = const Duration(hours: 24),
-  }) : _listStatus = listStatus,
+  }) => BackupStatusController._(
+    phone: phone,
+    listStatus: listStatus,
+    reportLibrary: reportLibrary,
+    forgetDevice: forgetDevice,
+    retryItems: (ids) => _retryOnPhone(phone, ids),
+    scanLocalPhone: ({required reconcile, onProgress}) =>
+        _scanPhone(phone, reconcile: reconcile, onProgress: onProgress),
+    readLocalRecords: () async => _pendingRecordsFromPhone(phone),
+    readLibrary: readLibrary,
+    changeAllowedPhotos: phone.changeAllowedPhotos,
+    deviceId: deviceId,
+    platform: platform,
+    now: now,
+  );
+
+  BackupStatusController._({
+    required Future<BackupDevicesStatusResponse> Function() listStatus,
+    required Future<void> Function(
+      String id,
+      String platform,
+      DeviceLibrary? library, {
+      String? label,
+      bool? backupEnabled,
+      String? targetSerial,
+      DateTime? lastFinishedAt,
+    })
+    reportLibrary,
+    required Future<void> Function(String id) forgetDevice,
+    required Future<Set<String>> Function(List<String> ids) retryItems,
+    required _LocalPhoneScanner? scanLocalPhone,
+    required Future<List<BackupStatusPhotoRecord>?> Function()?
+    readLocalRecords,
+    required Future<DeviceLibrary?> Function({bool prompt}) readLibrary,
+    required Future<void> Function()? changeAllowedPhotos,
+    required Future<String> Function() deviceId,
+    required String Function() platform,
+    required DateTime Function() now,
+    PhoneBackupController? phone,
+  }) : _phone = phone,
+       _listStatus = listStatus,
        _reportLibrary = reportLibrary,
        _forgetDevice = forgetDevice,
-       _checkHashes = checkHashes,
        _retryItems = retryItems,
-       _readLocalPhone = readLocalPhone,
+       _scanLocalPhone = scanLocalPhone,
        _readLocalRecords = readLocalRecords,
        _readLibrary = readLibrary,
+       _changeAllowedPhotos = changeAllowedPhotos,
        _deviceId = deviceId,
        _platformOf = platform,
-       _now = now,
-       _rescanInterval = rescanInterval;
+       _now = now {
+    _phone?.addListener(_onPhoneChanged);
+  }
 
+  final PhoneBackupController? _phone;
   final Future<BackupDevicesStatusResponse> Function() _listStatus;
   final Future<void> Function(
     String id,
@@ -156,32 +253,161 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
   })
   _reportLibrary;
   final Future<void> Function(String id) _forgetDevice;
-  final Future<BackupHashesResult> Function(
-    Iterable<String> hashes, {
-    void Function(int checked, int total)? onProgress,
-  })
-  _checkHashes;
-  final Future<void> Function(List<String> ids) _retryItems;
-  final Future<LocalPhoneBackupSnapshot?> Function()? _readLocalPhone;
+  final Future<Set<String>> Function(List<String> ids) _retryItems;
+  final _LocalPhoneScanner? _scanLocalPhone;
   final Future<List<BackupStatusPhotoRecord>?> Function()? _readLocalRecords;
   final Future<DeviceLibrary?> Function({bool prompt}) _readLibrary;
+  final Future<void> Function()? _changeAllowedPhotos;
   final Future<String> Function() _deviceId;
   final String Function() _platformOf;
   final DateTime Function() _now;
-  final Duration _rescanInterval;
 
   static String _defaultPlatform() => BackupDeviceIdentity.platform;
 
-  static Future<BackupHashesResult> _defaultCheckHashes(
-    Iterable<String> hashes, {
-    void Function(int checked, int total)? onProgress,
-  }) => PhotoHashesService.knownHashesStatusBatched(
-    hashes,
-    onProgress: onProgress,
-  );
+  static Future<Set<String>> _defaultRetryItems(List<String> ids) =>
+      _retryOnPhone(PhoneBackupController.instance, ids);
 
-  static Future<void> _defaultRetryItems(List<String> ids) =>
-      PhoneBackupController.instance.retry(ids);
+  static Future<Set<String>> _retryOnPhone(
+    PhoneBackupController phone,
+    List<String> ids,
+  ) async {
+    await phone.retry(ids);
+    return phone.backedUpIds(ids);
+  }
+
+  static Future<LocalPhoneBackupSnapshot?> _scanPhone(
+    PhoneBackupController phone, {
+    required bool reconcile,
+    void Function(int checked, int total)? onProgress,
+  }) async {
+    if (!phone.isSupported) return null;
+    await phone.load();
+    if (reconcile ||
+        (phone.pending == null &&
+            phone.photoAccess != PhoneBackupAccess.denied)) {
+      await phone.checkLibrary(reconcile: reconcile, onProgress: onProgress);
+    }
+    return _snapshotFromPhone(phone);
+  }
+
+  static LocalPhoneBackupSnapshot? _snapshotFromPhone(
+    PhoneBackupController phone,
+  ) {
+    if (!phone.isSupported) return null;
+    final pending = phone.pending;
+    final total = phone.listedCount ?? phone.status.total;
+    final pendingCount = pending?.length ?? 0;
+    final removedCount = pending == null
+        ? 0
+        : pending
+              .where((p) => p.state == PhoneBackupItemState.removedFromQuark)
+              .length;
+    final waitingICloudCount = pending == null
+        ? phone.status.waitingOnICloud
+        : pending
+              .where((p) => p.state == PhoneBackupItemState.waitingOnICloud)
+              .length;
+    final safeCount = total >= pendingCount ? total - pendingCount : 0;
+    final isShared = phone.settings.toSharedLibrary;
+    final driveOffline =
+        phone.hasUnavailableDrive ||
+        (!isShared &&
+            phone.status.phase == PhoneBackupPhase.needsDevice &&
+            (phone.settings.serial ?? '').isNotEmpty);
+    return LocalPhoneBackupSnapshot(
+      label: phone.settings.phoneName,
+      backupEnabled: phone.settings.enabled,
+      access: backupLibraryAccessFromPhone(phone.photoAccess),
+      libraryId: isShared ? 'shared_library' : 'personal',
+      libraryName: isShared ? 'Shared library' : 'Personal library',
+      libraryKind: isShared
+          ? BackupLibraryKind.sharedLibrary
+          : BackupLibraryKind.personal,
+      libraryCount: total,
+      safeCount: safeCount,
+      pendingCount: pendingCount,
+      targetSerial: phone.settings.serial ?? '',
+      targetDriveName: phone.deviceName,
+      targetDriveOnline: !driveOffline,
+      isUploading: phone.isRunning,
+      failedCount: phone.failures.length,
+      waitingICloudCount: waitingICloudCount,
+      removedOnQuarkCount: removedCount,
+      newestSafeAt: phone.newestCapture,
+      lastFinishedAt: phone.lastFinishedAt,
+      isQuarkUnverified: phone.isQuarkUnverified,
+    );
+  }
+
+  static List<BackupStatusPhotoRecord>? _pendingRecordsFromPhone(
+    PhoneBackupController phone,
+  ) {
+    if (!phone.isSupported) return null;
+    final pending = phone.pending;
+    if (pending == null) return null;
+    if (pending.isEmpty) return const [];
+    final isShared = phone.settings.toSharedLibrary;
+    final libraryId = isShared ? 'shared_library' : 'personal';
+    final libraryName = isShared ? 'Shared library' : 'Personal library';
+    final libraryKind = isShared
+        ? BackupLibraryKind.sharedLibrary
+        : BackupLibraryKind.personal;
+    final waitingWifi = phone.status.phase == PhoneBackupPhase.waitingForWifi;
+    final driveOffline =
+        phone.hasUnavailableDrive ||
+        (!isShared &&
+            phone.status.phase == PhoneBackupPhase.needsDevice &&
+            (phone.settings.serial ?? '').isNotEmpty);
+    return [
+      for (final item in pending)
+        _recordFromPendingItem(
+          phone,
+          item,
+          libraryId: libraryId,
+          libraryName: libraryName,
+          libraryKind: libraryKind,
+          waitingWifi: waitingWifi,
+          driveOffline: driveOffline,
+        ),
+    ];
+  }
+
+  static BackupStatusPhotoRecord _recordFromPendingItem(
+    PhoneBackupController phone,
+    PhoneBackupPending item, {
+    required String libraryId,
+    required String libraryName,
+    required BackupLibraryKind libraryKind,
+    required bool waitingWifi,
+    required bool driveOffline,
+  }) {
+    final entry = phone.mainLedgerEntry(item.asset.id);
+    final sameModified = entry != null && entry.modified == item.asset.modified;
+    final editedSinceUpload =
+        entry != null && !entry.removedOnQuark && !sameModified;
+    return BackupStatusPhotoRecord(
+      id: item.asset.id,
+      libraryId: libraryId,
+      libraryName: libraryName,
+      libraryKind: libraryKind,
+      fileName: item.failure?.name.isNotEmpty == true
+          ? item.failure!.name
+          : item.asset.id,
+      sha256: sameModified ? entry.sha256 : '',
+      uploadedSha256: (sameModified || editedSinceUpload) ? entry.sha256 : null,
+      uploadedModified: (sameModified || editedSinceUpload)
+          ? entry.modified
+          : null,
+      modified: item.asset.modified,
+      isSafe: false,
+      removedOnQuark: item.state == PhoneBackupItemState.removedFromQuark,
+      waitingOnICloud: item.state == PhoneBackupItemState.waitingOnICloud,
+      waitingForWifi: waitingWifi && item.state == PhoneBackupItemState.waiting,
+      waitingForDrive: driveOffline,
+      uploading: item.state == PhoneBackupItemState.uploading,
+      failureReason: item.failure?.reason,
+    );
+  }
 
   List<BackupStatusDeviceItem> _devices = const [];
   List<BackupStatusLibraryItem> _libraries = const [];
@@ -189,11 +415,10 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
   BackupLibrarySummary _library = const BackupLibrarySummary();
   final Map<String, BackupStatusPhotoRecord> _records = {};
   final Set<String> _retryingIds = {};
+  bool _hasLocalRecords = false;
+  int _untrackedSafeCount = 0;
   String? _selectedLibraryId;
   BackupStatusCheckProgress? _checkProgress;
-  BackupHashesResult _lastHashesResult = BackupHashesResult.empty;
-  int? _lastVerifiedEpoch;
-  DateTime? _lastVerifiedAt;
   LocalPhoneBackupSnapshot? _lastLocalSnapshot;
   String? _lastDeviceId;
   String? _lastPlatform;
@@ -238,9 +463,6 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
   /// [progressMessage], or null when idle.
   double? get progressFraction => _checkProgress?.fraction;
 
-  /// Last hash-epoch verified against `POST /api/v1/photos/known-hashes`.
-  int? get lastVerifiedEpoch => _lastVerifiedEpoch;
-
   /// Plain-English notice when the Quark's background hash index pass is still
   /// running, or null once complete.
   String? get indexNotice => backupStatusIndexProgressMessage(_library);
@@ -258,245 +480,36 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
   /// Device id currently being removed, or null.
   String? get forgettingId => _forgettingId;
 
+  @override
+  void dispose() {
+    _phone?.removeListener(_onPhoneChanged);
+    super.dispose();
+  }
+
+  void _onPhoneChanged() {
+    final phone = _phone;
+    if (phone == null ||
+        !phone.isSupported ||
+        !phone.isLoaded ||
+        _isLoading ||
+        _retryingIds.isNotEmpty ||
+        _lastDeviceId == null) {
+      return;
+    }
+    _applyLocalState(
+      _snapshotFromPhone(phone),
+      _pendingRecordsFromPhone(phone),
+    );
+    _rebuildDerivedState();
+    notifyListeners();
+  }
+
   /// Toggles filtering [notYetItems] by [libraryId]. Tapping the already
   /// selected library clears the filter.
   void selectLibrary(String? libraryId) {
     _selectedLibraryId = _selectedLibraryId == libraryId ? null : libraryId;
     _rebuildDerivedState();
     notifyListeners();
-  }
-
-  /// Replaces the local tracked photo records and recomputes per-library
-  /// counts and the "not yet" list immediately without a network rescan.
-  void setLocalRecords(Iterable<BackupStatusPhotoRecord> records) {
-    _records
-      ..clear()
-      ..addEntries(records.map((r) => MapEntry(r.id, r)));
-    _rebuildDerivedState();
-    notifyListeners();
-  }
-
-  /// Adds a newly captured local photo to its library and recomputes status
-  /// immediately without re-checking existing hashes.
-  void applyLocalAdd(BackupStatusPhotoRecord record) {
-    _records[record.id] = record;
-    _rebuildDerivedState();
-    notifyListeners();
-  }
-
-  /// Marks an existing local photo as edited on the phone (moving it from safe
-  /// to "not yet" with `"File changed since upload"`) and recomputes status
-  /// immediately without a full rescan.
-  void applyLocalEdit(
-    String id, {
-    required DateTime modified,
-    required String newSha256,
-  }) {
-    final existing = _records[id];
-    if (existing == null) return;
-    _records[id] = existing.copyWith(
-      sha256: newSha256,
-      modified: modified,
-      uploadedSha256: existing.uploadedSha256 ?? existing.sha256,
-      uploadedModified: existing.uploadedModified ?? existing.modified,
-      isSafe: false,
-      removedOnQuark: false,
-      clearFailure: true,
-    );
-    _rebuildDerivedState();
-    notifyListeners();
-  }
-
-  /// Removes a photo deleted on the phone (or freed up) and recomputes
-  /// per-library and per-device counts immediately without a full rescan.
-  void applyLocalDelete(String id) {
-    if (_records.remove(id) == null) return;
-    _retryingIds.remove(id);
-    _rebuildDerivedState();
-    notifyListeners();
-  }
-
-  /// Applies Quark-side deletions for [deletedHashes] immediately without a
-  /// full rescan, marking matching records `"Deleted on your Quark"`.
-  void applyQuarkDelete(Set<String> deletedHashes, {int? newHashEpoch}) {
-    if (deletedHashes.isEmpty) return;
-    var changed = false;
-    for (final entry in _records.entries.toList()) {
-      final record = entry.value;
-      final matchesHash =
-          deletedHashes.contains(record.sha256) ||
-          (record.uploadedSha256 != null &&
-              deletedHashes.contains(record.uploadedSha256));
-      if (!matchesHash) continue;
-      _records[entry.key] = record.copyWith(
-        isSafe: false,
-        removedOnQuark: true,
-      );
-      changed = true;
-    }
-    if (newHashEpoch != null &&
-        (_lastVerifiedEpoch == null || newHashEpoch > _lastVerifiedEpoch!)) {
-      _lastVerifiedEpoch = newHashEpoch;
-    }
-    if (changed) {
-      _rebuildDerivedState();
-      notifyListeners();
-    }
-  }
-
-  /// Applies Quark-side trash restores for [restoredHashes] immediately
-  /// without a full rescan, returning unchanged items to safe.
-  void applyQuarkRestore(Set<String> restoredHashes, {int? newHashEpoch}) {
-    if (restoredHashes.isEmpty) return;
-    var changed = false;
-    for (final entry in _records.entries.toList()) {
-      final record = entry.value;
-      if (!restoredHashes.contains(record.sha256)) continue;
-      _records[entry.key] = record.copyWith(
-        isSafe: true,
-        removedOnQuark: false,
-        uploadedSha256: record.sha256,
-        uploadedModified: record.modified,
-        clearFailure: true,
-      );
-      changed = true;
-    }
-    if (newHashEpoch != null &&
-        (_lastVerifiedEpoch == null || newHashEpoch > _lastVerifiedEpoch!)) {
-      _lastVerifiedEpoch = newHashEpoch;
-    }
-    if (changed) {
-      _rebuildDerivedState();
-      notifyListeners();
-    }
-  }
-
-  /// Confirms that a Quark-side edit preserving [originalSha256] keeps
-  /// matching phone items safe without flagging `"Deleted on your Quark"`.
-  void applyQuarkEdit({required String originalSha256, int? newHashEpoch}) {
-    var changed = false;
-    for (final entry in _records.entries.toList()) {
-      final record = entry.value;
-      if (record.sha256 != originalSha256) continue;
-      if (!record.isSafe || record.removedOnQuark) {
-        _records[entry.key] = record.copyWith(
-          isSafe: true,
-          removedOnQuark: false,
-          uploadedSha256: originalSha256,
-          uploadedModified: record.modified,
-          clearFailure: true,
-        );
-        changed = true;
-      }
-    }
-    if (newHashEpoch != null &&
-        (_lastVerifiedEpoch == null || newHashEpoch > _lastVerifiedEpoch!)) {
-      _lastVerifiedEpoch = newHashEpoch;
-    }
-    if (changed) {
-      _rebuildDerivedState();
-      notifyListeners();
-    }
-  }
-
-  /// Checks which of [hashes] are safely stored on the Quark using bounded
-  /// batches, emitting a plain-English [progressMessage] across batches.
-  ///
-  /// When [force] is false and [serverEpoch] matches [lastVerifiedEpoch]
-  /// within the rescan interval (default 24 hours), returns the cached result
-  /// without issuing any `known-hashes` requests.
-  Future<BackupHashesResult> verifyHashes(
-    Iterable<String> hashes, {
-    int? serverEpoch,
-    bool force = false,
-  }) async {
-    final now = _now();
-    if (!force &&
-        serverEpoch != null &&
-        _lastVerifiedEpoch == serverEpoch &&
-        _lastVerifiedAt != null &&
-        now.difference(_lastVerifiedAt!) < _rescanInterval) {
-      return _lastHashesResult;
-    }
-
-    try {
-      final res = await _checkHashes(
-        hashes,
-        onProgress: (checked, total) {
-          _checkProgress = BackupStatusCheckProgress(
-            checked: checked,
-            total: total,
-            message: backupStatusProgressMessage(checked, total),
-          );
-          notifyListeners();
-        },
-      );
-      _lastHashesResult = res;
-      _lastVerifiedEpoch = res.hashEpoch;
-      _lastVerifiedAt = _now();
-      return res;
-    } finally {
-      if (_checkProgress != null) {
-        _checkProgress = null;
-        notifyListeners();
-      }
-    }
-  }
-
-  /// Reconciles tracked local records against the Quark, skipping the network
-  /// sweep when [serverEpoch] matches [lastVerifiedEpoch] within the rescan
-  /// interval unless [force] is true.
-  Future<bool> reconcileRecords({int? serverEpoch, bool force = false}) async {
-    if (_records.isEmpty) return false;
-    final now = _now();
-    if (!force &&
-        serverEpoch != null &&
-        _lastVerifiedEpoch == serverEpoch &&
-        _lastVerifiedAt != null &&
-        now.difference(_lastVerifiedAt!) < _rescanInterval) {
-      return false;
-    }
-
-    final hashes = [
-      for (final record in _records.values)
-        if (record.sha256.isNotEmpty) record.sha256,
-    ];
-    if (hashes.isEmpty) return false;
-
-    final res = await verifyHashes(
-      hashes,
-      serverEpoch: serverEpoch,
-      force: force,
-    );
-    for (final entry in _records.entries.toList()) {
-      final record = entry.value;
-      if (record.sha256.isEmpty) continue;
-      if (res.known.contains(record.sha256)) {
-        _records[entry.key] = record.copyWith(
-          isSafe: true,
-          removedOnQuark: false,
-          waitingForDrive: false,
-          waitingForWifi: false,
-          uploadedSha256: record.sha256,
-          uploadedModified: record.modified,
-          clearFailure: true,
-        );
-      } else if (res.unavailable.contains(record.sha256)) {
-        _records[entry.key] = record.copyWith(
-          waitingForDrive: true,
-          removedOnQuark: false,
-        );
-      } else if (res.indexComplete && record.uploadedSha256 == record.sha256) {
-        _records[entry.key] = record.copyWith(
-          isSafe: false,
-          removedOnQuark: true,
-          waitingForDrive: false,
-        );
-      }
-    }
-    _rebuildDerivedState();
-    notifyListeners();
-    return true;
   }
 
   /// Retries one item in [notYetItems] by [id].
@@ -511,6 +524,56 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
     return _retryIds(ids);
   }
 
+  /// Retries every failed item on this phone (invoked from the device card's
+  /// **Retry all** action).
+  Future<void> retryFailed() {
+    final ids = _hasLocalRecords
+        ? [
+            for (final record in _records.values)
+              if (!record.isSafe && record.failureReason != null) record.id,
+          ]
+        : [
+            for (final failure
+                in _phone?.failures ?? const <PhoneBackupFailure>[])
+              failure.assetId,
+          ];
+    if (ids.isNotEmpty) return _retryIds(ids);
+    return retryAllNotYet();
+  }
+
+  /// Runs backup for pending items on this phone (or a full catch-up run when
+  /// 0 items are pending on a stale phone) and refreshes status afterward.
+  Future<void> backUpNow() async {
+    final ids = _hasLocalRecords
+        ? [
+            for (final record in _records.values)
+              if (!record.isSafe && !record.uploading) record.id,
+          ]
+        : [
+            for (final item in _phone?.pending ?? const <PhoneBackupPending>[])
+              item.asset.id,
+          ];
+    if (ids.isNotEmpty) {
+      await _retryIds(ids);
+      return;
+    }
+    final phone = _phone;
+    if (phone != null) {
+      await phone.run();
+      await _loadLocalPhoneState(reconcile: false);
+      _rebuildDerivedState();
+      notifyListeners();
+    }
+  }
+
+  /// Opens the OS limited-photo picker and reloads status afterward.
+  Future<void> changeAllowedPhotos() async {
+    final change = _changeAllowedPhotos;
+    if (change == null) return;
+    await change();
+    await load();
+  }
+
   Future<void> _retryIds(List<String> ids) async {
     final todo = [
       for (final id in ids)
@@ -521,10 +584,11 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
     _rebuildDerivedState();
     notifyListeners();
     try {
-      await _retryItems(todo);
-      for (final id in todo) {
+      final confirmedSafe = await _retryItems(todo);
+      final local = await _loadLocalPhoneState(reconcile: false);
+      for (final id in confirmedSafe) {
         final existing = _records[id];
-        if (existing != null) {
+        if (existing != null && !existing.isSafe) {
           _records[id] = existing.copyWith(
             isSafe: true,
             removedOnQuark: false,
@@ -536,6 +600,12 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
             clearFailure: true,
           );
         }
+      }
+      if (local != null &&
+          confirmedSafe.isNotEmpty &&
+          _lastDeviceId != null &&
+          _lastPlatform != null) {
+        await _reportLocalPhone(_lastDeviceId!, _lastPlatform!, local);
       }
       _error = null;
     } catch (e) {
@@ -552,7 +622,7 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
 
   /// Publishes this phone's reconciled snapshot (when available) and loads
   /// every device's and library's status from the Quark.
-  Future<void> load({bool forceRescan = false}) async {
+  Future<void> load() async {
     _isLoading = true;
     notifyListeners();
     try {
@@ -561,42 +631,10 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
       _lastDeviceId = id;
       _lastPlatform = platform;
 
-      final localRecords = _readLocalRecords == null
-          ? null
-          : await _quietly(_readLocalRecords);
-      if (localRecords != null) {
-        _records
-          ..clear()
-          ..addEntries(localRecords.map((r) => MapEntry(r.id, r)));
-      }
-
-      final local = _readLocalPhone == null
-          ? null
-          : await _quietly(_readLocalPhone);
-      _lastLocalSnapshot = local;
+      final local = await _loadLocalPhoneState(reconcile: true);
 
       if (local != null) {
-        await _quietly(
-          () => _reportLibrary(
-            id,
-            platform,
-            DeviceLibrary(
-              access: local.access,
-              count: local.libraryCount,
-              safeCount: local.safeCount,
-              pendingCount: local.pendingCount,
-              failedCount: local.failedCount,
-              waitingICloudCount: local.waitingICloudCount,
-              removedOnQuarkCount: local.removedOnQuarkCount,
-              newestAt: local.newestAt,
-              newestSafeAt: local.newestSafeAt,
-            ),
-            label: local.label,
-            backupEnabled: local.backupEnabled,
-            targetSerial: local.targetSerial,
-            lastFinishedAt: local.lastFinishedAt,
-          ),
-        );
+        await _reportLocalPhone(id, platform, local);
       } else {
         final legacyLibrary = await _quietly(() => _readLibrary(prompt: true));
         if (legacyLibrary != null) {
@@ -608,13 +646,6 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
       _library = response.library;
       _lastRemoteDevices = response.devices;
 
-      if (_records.isNotEmpty) {
-        await reconcileRecords(
-          serverEpoch: response.library.hashEpoch,
-          force: forceRescan,
-        );
-      }
-
       _rebuildDerivedState();
       _error = null;
     } catch (e) {
@@ -624,6 +655,130 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  void _onCheckProgress(int checked, int total) {
+    _checkProgress = BackupStatusCheckProgress(
+      checked: checked,
+      total: total,
+      message: backupStatusProgressMessage(checked, total),
+    );
+    notifyListeners();
+  }
+
+  Future<LocalPhoneBackupSnapshot?> _loadLocalPhoneState({
+    required bool reconcile,
+  }) async {
+    final scanPhone = _scanLocalPhone;
+    LocalPhoneBackupSnapshot? local;
+    if (scanPhone != null) {
+      try {
+        local = await _quietly(
+          () => scanPhone(
+            reconcile: reconcile,
+            onProgress: reconcile ? _onCheckProgress : null,
+          ),
+        );
+      } finally {
+        if (_checkProgress != null) {
+          _checkProgress = null;
+          notifyListeners();
+        }
+      }
+    }
+    final localRecords = _readLocalRecords == null
+        ? null
+        : await _quietly(_readLocalRecords);
+    _applyLocalState(local, localRecords);
+    return local;
+  }
+
+  void _applyLocalState(
+    LocalPhoneBackupSnapshot? local,
+    List<BackupStatusPhotoRecord>? localRecords,
+  ) {
+    _lastLocalSnapshot = local;
+    if (localRecords != null) {
+      _hasLocalRecords = true;
+      _records
+        ..clear()
+        ..addEntries(localRecords.map((r) => MapEntry(r.id, r)));
+      final recordsSafe = localRecords.where((r) => r.isSafe).length;
+      _untrackedSafeCount = local == null
+          ? 0
+          : math.max(0, local.safeCount - recordsSafe);
+    } else {
+      _hasLocalRecords = false;
+      _records.clear();
+      _untrackedSafeCount = local?.safeCount ?? 0;
+    }
+  }
+
+  ({
+    int libraryCount,
+    int safeCount,
+    int pendingCount,
+    int failedCount,
+    int waitingICloudCount,
+    int removedCount,
+  })
+  _effectiveLocalCounts(LocalPhoneBackupSnapshot local) {
+    if (!_hasLocalRecords) {
+      return (
+        libraryCount: local.libraryCount,
+        safeCount: local.safeCount,
+        pendingCount: local.pendingCount,
+        failedCount: local.failedCount,
+        waitingICloudCount: local.waitingICloudCount,
+        removedCount: local.removedOnQuarkCount,
+      );
+    }
+    final recordsSafe = _records.values.where((r) => r.isSafe).length;
+    final pendingCount = _records.length - recordsSafe;
+    final safeCount = _untrackedSafeCount + recordsSafe;
+    return (
+      libraryCount: safeCount + pendingCount,
+      safeCount: safeCount,
+      pendingCount: pendingCount,
+      failedCount: _records.values
+          .where((r) => !r.isSafe && r.failureReason != null)
+          .length,
+      waitingICloudCount: _records.values
+          .where((r) => !r.isSafe && r.waitingOnICloud)
+          .length,
+      removedCount: _records.values
+          .where((r) => !r.isSafe && r.removedOnQuark)
+          .length,
+    );
+  }
+
+  Future<void> _reportLocalPhone(
+    String id,
+    String platform,
+    LocalPhoneBackupSnapshot local,
+  ) {
+    final counts = _effectiveLocalCounts(local);
+    return _quietly(
+      () => _reportLibrary(
+        id,
+        platform,
+        DeviceLibrary(
+          access: local.access,
+          count: counts.libraryCount,
+          safeCount: counts.safeCount,
+          pendingCount: counts.pendingCount,
+          failedCount: counts.failedCount,
+          waitingICloudCount: counts.waitingICloudCount,
+          removedOnQuarkCount: counts.removedCount,
+          newestAt: local.newestAt,
+          newestSafeAt: local.newestSafeAt,
+        ),
+        label: local.label,
+        backupEnabled: local.backupEnabled,
+        targetSerial: local.targetSerial,
+        lastFinishedAt: local.lastFinishedAt,
+      ),
+    );
   }
 
   /// Removes [id] from the account's device list without touching its photos
@@ -669,6 +824,18 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
       );
     }
 
+    final local = _lastLocalSnapshot;
+    if (_hasLocalRecords &&
+        local != null &&
+        _untrackedSafeCount > 0 &&
+        !grouped.containsKey(local.libraryId)) {
+      grouped[local.libraryId] = const [];
+      meta[local.libraryId] = (
+        name: local.libraryName,
+        kind: local.libraryKind,
+      );
+    }
+
     final bucketOwners = <String, String>{
       for (final bucket in _library.libraries) bucket.id: bucket.ownerUsername,
     };
@@ -679,12 +846,16 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
     for (final entry in grouped.entries) {
       final info = meta[entry.key]!;
       seen.add(entry.key);
+      final baseSafeCount = (local != null && entry.key == local.libraryId)
+          ? _untrackedSafeCount
+          : 0;
       built.add(
         backupStatusLibraryItemFromRecords(
           id: entry.key,
           name: info.name,
           kind: info.kind,
           records: entry.value,
+          baseSafeCount: baseSafeCount,
           ownerUsername: bucketOwners[entry.key] ?? '',
           selected: _selectedLibraryId == entry.key,
         ),
@@ -742,26 +913,7 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
     final local = _lastLocalSnapshot;
 
     if (local != null) {
-      final hasRecords = _records.isNotEmpty;
-      final libraryCount = hasRecords ? _records.length : local.libraryCount;
-      final safeCount = hasRecords
-          ? _records.values.where((r) => r.isSafe).length
-          : local.safeCount;
-      final pendingCount = hasRecords
-          ? libraryCount - safeCount
-          : local.pendingCount;
-      final failedCount = hasRecords
-          ? _records.values
-                .where((r) => !r.isSafe && r.failureReason != null)
-                .length
-          : local.failedCount;
-      final waitingICloudCount = hasRecords
-          ? _records.values.where((r) => !r.isSafe && r.waitingOnICloud).length
-          : local.waitingICloudCount;
-      final removedCount = hasRecords
-          ? _records.values.where((r) => !r.isSafe && r.removedOnQuark).length
-          : local.removedOnQuarkCount;
-
+      final counts = _effectiveLocalCounts(local);
       final name = local.label.isNotEmpty
           ? local.label
           : photoBackupDeviceName(platform);
@@ -774,12 +926,12 @@ class BackupStatusController extends ChangeNotifier with SafeNotifier {
         targetDriveOnline: local.targetDriveOnline,
         targetDriveName: local.targetDriveName,
         isUploading: local.isUploading,
-        libraryCount: libraryCount,
-        safeCount: safeCount,
-        pendingCount: pendingCount,
-        failedCount: failedCount,
-        waitingICloudCount: waitingICloudCount,
-        removedOnQuarkCount: removedCount,
+        libraryCount: counts.libraryCount,
+        safeCount: counts.safeCount,
+        pendingCount: counts.pendingCount,
+        failedCount: counts.failedCount,
+        waitingICloudCount: counts.waitingICloudCount,
+        removedOnQuarkCount: counts.removedCount,
         lastFinishedAt: local.lastFinishedAt?.toLocal(),
         libraryNewestAt: local.newestAt,
         newestSafeAt: local.newestSafeAt,

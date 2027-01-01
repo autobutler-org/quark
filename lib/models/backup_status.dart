@@ -130,8 +130,7 @@ class BackupStatusCheckProgress {
 }
 
 /// One local photo or video tracked across a phone's libraries or shared
-/// albums so backup status can recompute incrementally after deletes and edits
-/// without a full rescan (#3701).
+/// albums for per-library and "not yet" backup status (#3701).
 class BackupStatusPhotoRecord {
   /// Creates a tracked photo record.
   const BackupStatusPhotoRecord({
@@ -139,8 +138,8 @@ class BackupStatusPhotoRecord {
     required this.libraryId,
     required this.libraryName,
     required this.fileName,
-    required this.sha256,
     required this.modified,
+    this.sha256 = '',
     this.libraryKind = BackupLibraryKind.personal,
     this.uploadedSha256,
     this.uploadedModified,
