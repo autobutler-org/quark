@@ -8,7 +8,7 @@
 #
 # Uses a local Python mock Play Developer API + OAuth2 token server and real
 # keytool/jarsigner-signed ZIP fixtures, so nothing touches the network.
-# cspell:words bundletool DEVNULL digestalg fdroid fdroidrepos fdroidserver genrsa getcwd getsize gson hashlib hexdigest IMODE isdigit isfile jarsigner keydname keystorepass Lcom libpairipcore licensecheck listdir noprompt pairip PKCS rawfile removeprefix repo_keyalias rfile sigalg storetype testpass urllib urlparse urlsafe wfile writestr
+# cspell:words bundletool DEVNULL digestalg drawables fdroid fdroidrepos fdroidserver genrsa getcwd getsize gson hashlib hexdigest IMODE isdigit isfile jarsigner keydname keystorepass Lcom libpairipcore licensecheck listdir mdpi noprompt pairip PKCS rawfile removeprefix repo_keyalias rfile sigalg storetype testpass urllib urlparse urlsafe wfile writestr
 
 set -euo pipefail
 
@@ -74,13 +74,28 @@ GOOD_FP="$(keytool -list -v -keystore "${WORK_DIR}/good.jks" -storepass testpass
     | sed -nE 's/^[[:space:]]*SHA256:[[:space:]]*([0-9A-Fa-f:]+).*/\1/p' | head -1)"
 [[ -n "${GOOD_FP}" ]] || { echo "Failed to read good.jks SHA-256 fingerprint" >&2; exit 1; }
 
-python3 - "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/pairip-manifest.apk" "${WORK_DIR}/pairip-dex.apk" <<'PY'
+python3 - "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/pairip-manifest.apk" "${WORK_DIR}/pairip-dex.apk" "${WORK_DIR}/missing-icons.apk" <<'PY'
 import sys, zipfile
 
-unsigned_apk, pairip_manifest_apk, pairip_dex_apk = sys.argv[1:4]
+unsigned_apk, pairip_manifest_apk, pairip_dex_apk, missing_icons_apk = sys.argv[1:5]
 
 def utf16_entry(text: str) -> bytes:
     return len(text).to_bytes(2, "little") + text.encode("utf-16-le") + b"\x00\x00"
+
+MEDIA_ICONS = (
+    "audio_service_fast_forward",
+    "audio_service_fast_rewind",
+    "audio_service_pause",
+    "audio_service_play_arrow",
+    "audio_service_skip_next",
+    "audio_service_skip_previous",
+    "audio_service_stop",
+)
+
+def write_media_icons(zf: zipfile.ZipFile, exclude=()) -> None:
+    for icon in MEDIA_ICONS:
+        if icon not in exclude:
+            zf.writestr(f"res/drawable-mdpi-v4/{icon}.png", b"\x89PNG-dummy")
 
 # Every bundletool-derived APK carries com.android.vending.splits in its binary
 # UTF-16LE string pool; clean APKs must pass with it present.
@@ -93,6 +108,7 @@ clean_manifest = (
 with zipfile.ZipFile(unsigned_apk, "w", zipfile.ZIP_DEFLATED) as zf:
     zf.writestr("AndroidManifest.xml", clean_manifest)
     zf.writestr("classes.dex", b"dummy-dex")
+    write_media_icons(zf)
 
 # Emulates the binary UTF-16LE AndroidManifest.xml Google Play's automatic
 # protection writes when wrapping an AAB (#6019).
@@ -107,12 +123,21 @@ pairip_manifest = (
 with zipfile.ZipFile(pairip_manifest_apk, "w", zipfile.ZIP_DEFLATED) as zf:
     zf.writestr("AndroidManifest.xml", pairip_manifest)
     zf.writestr("classes.dex", b"dummy-dex")
+    write_media_icons(zf)
 
 with zipfile.ZipFile(pairip_dex_apk, "w", zipfile.ZIP_DEFLATED) as zf:
     zf.writestr("AndroidManifest.xml", clean_manifest)
     zf.writestr("classes.dex", b"dummy-dex")
     zf.writestr("classes2.dex", b"dex\n035\x00Lcom/pairip/licensecheck/LicenseClient;\x00")
     zf.writestr("lib/arm64-v8a/libpairipcore.so", b"\x7fELF-dummy")
+    write_media_icons(zf)
+
+# Emulates a shrunk release APK where R8 stripped dynamically resolved
+# audio_service media notification icons (#6000, #6006).
+with zipfile.ZipFile(missing_icons_apk, "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("AndroidManifest.xml", clean_manifest)
+    zf.writestr("classes.dex", b"dummy-dex")
+    write_media_icons(zf, exclude=("audio_service_play_arrow", "audio_service_skip_next"))
 PY
 
 cp "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/good.apk"
@@ -124,12 +149,14 @@ jarsigner -keystore "${WORK_DIR}/good.jks" -storepass testpass -keypass testpass
     -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/pairip-manifest.apk" good >/dev/null 2>&1
 jarsigner -keystore "${WORK_DIR}/good.jks" -storepass testpass -keypass testpass \
     -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/pairip-dex.apk" good >/dev/null 2>&1
+jarsigner -keystore "${WORK_DIR}/good.jks" -storepass testpass -keypass testpass \
+    -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/missing-icons.apk" good >/dev/null 2>&1
 jarsigner -keystore "${WORK_DIR}/wrong.jks" -storepass testpass -keypass testpass \
     -sigalg SHA256withRSA -digestalg SHA-256 "${WORK_DIR}/wrong.apk" wrong >/dev/null 2>&1
 
 # 3. Start local mock OAuth2 + Play Developer API v3 HTTP server.
 PORT_FILE="${WORK_DIR}/server.port"
-python3 - "${PORT_FILE}" "${WORK_DIR}/good.apk" "${WORK_DIR}/wrong.apk" "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/pairip-manifest.apk" "${WORK_DIR}/pairip-dex.apk" "${GOOD_FP}" "${WORK_DIR}" <<'PY' &
+python3 - "${PORT_FILE}" "${WORK_DIR}/good.apk" "${WORK_DIR}/wrong.apk" "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/pairip-manifest.apk" "${WORK_DIR}/pairip-dex.apk" "${WORK_DIR}/missing-icons.apk" "${GOOD_FP}" "${WORK_DIR}" <<'PY' &
 import base64
 import http.server
 import json
@@ -137,7 +164,7 @@ import os
 import sys
 import urllib.parse
 
-port_file, good_apk, wrong_apk, unsigned_apk, pairip_manifest_apk, pairip_dex_apk, good_fp, work_dir = sys.argv[1:9]
+port_file, good_apk, wrong_apk, unsigned_apk, pairip_manifest_apk, pairip_dex_apk, missing_icons_apk, good_fp, work_dir = sys.argv[1:10]
 EDIT = "/androidpublisher/v3/applications/org.autobutler.quark/edits/edit-1"
 
 state = {"poll_attempts_3600": 0}
@@ -312,6 +339,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             })
             return
 
+        if p == "/androidpublisher/v3/applications/org.autobutler.quark/generatedApks/3607":
+            self._send_json(200, {
+                "generatedApks": [{
+                    "certificateSha256Fingerprint": good_fp,
+                    "generatedUniversalApk": {"downloadId": "dl-missing-icons-1"},
+                }]
+            })
+            return
+
         if p.endswith("/downloads/dl-good-1:download") and parsed.query == "alt=media":
             self._send_file(good_apk)
             return
@@ -326,6 +362,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if p.endswith("/downloads/dl-pairip-dex-1:download") and parsed.query == "alt=media":
             self._send_file(pairip_dex_apk)
+            return
+        if p.endswith("/downloads/dl-missing-icons-1:download") and parsed.query == "alt=media":
+            self._send_file(missing_icons_apk)
             return
 
         self._send_json(404, {"error": {"message": f"unexpected path: {self.path}"}})
@@ -680,6 +719,30 @@ else
         pass "Play-signed APK carrying com.pairip in DEX or native libraries is rejected before writing output"
     else
         fail "pairip dex/lib rejection" "unexpected error or output written: $(cat "${WORK_DIR}/t7c.err")"
+    fi
+fi
+
+# Test 7d: Play-signed APK missing audio_service media notification drawables fails (#6000, #6006).
+OUT_ICONS="${WORK_DIR}/out-missing-icons"
+if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
+   GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
+   "${DOWNLOAD_SCRIPT}" \
+       --version 0.36.7 \
+       --version-code 3607 \
+       --out-dir "${OUT_ICONS}" \
+       --api-base "${API_BASE}" \
+       --expected-cert-sha256 "${GOOD_FP}" \
+       --poll-seconds 2 \
+       --poll-interval 0.1 >/dev/null 2>"${WORK_DIR}/t7d.err"; then
+    fail "missing media notification icons rejection" "expected failure on APK missing audio_service_* drawables"
+else
+    if [[ ! -e "${OUT_ICONS}" ]] \
+       && grep -q "audio_service_play_arrow" "${WORK_DIR}/t7d.err" \
+       && grep -q "audio_service_skip_next" "${WORK_DIR}/t7d.err" \
+       && grep -q "keep.xml" "${WORK_DIR}/t7d.err"; then
+        pass "Play-signed APK missing audio_service media notification icons is rejected before writing output"
+    else
+        fail "missing media notification icons rejection" "unexpected error or output written: $(cat "${WORK_DIR}/t7d.err")"
     fi
 fi
 

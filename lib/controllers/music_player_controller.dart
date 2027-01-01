@@ -12,6 +12,7 @@ import 'package:quark/models/music_command.dart';
 import 'package:quark/models/music_gain.dart';
 import 'package:quark/models/music_track.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/demo_library.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/services/media_session.dart';
@@ -468,7 +469,8 @@ class MusicPlayerController extends ChangeNotifier {
   /// plays on.
   void open(Uri url, String name) {
     final params = url.queryParameters;
-    final relPath = params['filePath'] ?? '';
+    final relPath =
+        params['filePath'] ?? DemoLibrary.pathForMediaUrl(url) ?? '';
     final serial = params['serial'] ?? '';
     final candidate = MusicTrack(relPath: relPath, serial: serial, title: name);
     if (!_isAudiobookTrack(candidate)) {

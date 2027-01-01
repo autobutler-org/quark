@@ -14,6 +14,7 @@ import 'package:quark/models/music_track.dart';
 import 'package:quark/models/playback_position.dart';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/demo_library.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/kiosk_speaker.dart';
 import 'package:quark/services/music_engine.dart';
@@ -160,6 +161,81 @@ void main() {
     await player.stop();
     await tester.pump();
   });
+
+  testWidgets(
+    'opening a demo asset URL keeps the queued songs and tags for skip controls (#6006)',
+    (tester) async {
+      canAutoplay = true;
+      final first = DemoLibrary.songs[0];
+      final second = DemoLibrary.songs[1];
+      final firstTrack = MusicTrack(
+        relPath: first.file.path,
+        title: first.title,
+        artist: first.artist,
+        album: first.album,
+      );
+      final secondTrack = MusicTrack(
+        relPath: second.file.path,
+        title: second.title,
+        artist: second.artist,
+        album: second.album,
+      );
+      player.dispose();
+      player = MusicPlayerController(
+        queue: queue,
+        longAudioSpeed: ValueNotifier(1.0),
+        setLongAudioSpeed: (_) async {},
+        loadPosition: (relPath, {serial}) async => const PlaybackPosition(),
+        savePosition:
+            (relPath, {serial, required position, required duration}) async =>
+                const PlaybackPosition(),
+        equalizer: ValueNotifier(EqualizerSettings.off),
+        canAutoplay: () => canAutoplay,
+        mediaUrl: (relPath, {serial}) => DemoLibrary.mediaUrl(relPath),
+        mediaSession: session,
+        engine: () => engine,
+        playHistoryReporter: (serial, relPath) => PlayHistoryReporter(
+          serial: serial,
+          relPath: relPath,
+          record: ({required serial, required relPath}) async {},
+        ),
+        nowPlayingReporter: (serial, relPath) => NowPlayingReporter(
+          serial: serial,
+          relPath: relPath,
+          report:
+              ({
+                required serial,
+                required relPath,
+                required positionMs,
+                required durationMs,
+                required paused,
+              }) async {},
+          clear: () async => cleared++,
+        ),
+      );
+      await player.start();
+
+      queue.playFrom([firstTrack, secondTrack], firstTrack);
+      player.open(DemoLibrary.mediaUrl(firstTrack.relPath), 'First Light.mp3');
+      await settle(tester);
+
+      expect(player.track, same(firstTrack));
+      expect(player.track?.title, 'First Light');
+      expect(player.track?.artist, 'The Demo Trio');
+      expect(queue.upcoming(), [secondTrack]);
+
+      session.actions!.next();
+      await settle(tester);
+      expect(player.track, same(secondTrack));
+
+      session.actions!.previous();
+      await settle(tester);
+      expect(player.track, same(firstTrack));
+
+      await player.stop();
+      await tester.pump();
+    },
+  );
 
   testWidgets('a renamed file plays on from its new name (#4930)', (
     tester,

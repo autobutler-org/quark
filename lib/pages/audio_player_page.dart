@@ -10,6 +10,7 @@ import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/video_chapters_controller.dart';
 import 'package:quark/models/audiobook_manifest.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/services/demo_library.dart';
 import 'package:quark/services/playback_position_service.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
@@ -374,7 +375,11 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     final track = _player.track;
     await downloadViewedFile(
       context,
-      path: track?.relPath ?? params['filePath'] ?? '',
+      path:
+          track?.relPath ??
+          params['filePath'] ??
+          DemoLibrary.pathForMediaUrl(widget.url) ??
+          '',
       serial: track == null
           ? params['serial']
           : (track.serial.isEmpty ? null : track.serial),
