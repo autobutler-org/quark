@@ -394,6 +394,9 @@ class _LoginPageState extends State<LoginPage> with WidgetsBindingObserver {
                         : _pendingLogin != null
                         ? RecoveryPhraseStep(
                             phrase: _pendingLogin!.recoveryPhrase!,
+                            username: _pendingLogin!.username.isNotEmpty
+                                ? _pendingLogin!.username
+                                : _usernameController.text.trim(),
                             acknowledged: _phraseAcknowledged,
                             onAcknowledgedChanged: (value) => setState(
                               () => _phraseAcknowledged = value ?? false,

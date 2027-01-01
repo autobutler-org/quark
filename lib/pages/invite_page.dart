@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/invite_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/utils/clipboard_utils.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/recovery_phrase_file.dart';
 import 'package:quark/widgets/device_upload_picker.dart';
 import 'package:quark/widgets/settings/ask_for_mobile_data_backup.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -15,13 +17,29 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// Thin composition over [InviteController] and [InvitationOnboardingView].
 class InvitePage extends StatefulWidget {
   /// Creates the invitation onboarding page for [uri].
-  const InvitePage({required this.uri, this.controller, super.key});
+  const InvitePage({
+    required this.uri,
+    this.controller,
+    this.savePhraseBytes,
+    this.isWeb = kIsWeb,
+    this.now,
+    super.key,
+  });
 
   /// The route URI that opened this page.
   final Uri uri;
 
   /// Optional controller override for tests.
   final InviteController? controller;
+
+  /// Optional byte saver override for tests.
+  final RecoveryPhraseByteSaver? savePhraseBytes;
+
+  /// Whether this build runs on the web; injectable for tests.
+  final bool isWeb;
+
+  /// Optional clock override for deterministic file dates in tests.
+  final DateTime Function()? now;
 
   @override
   State<InvitePage> createState() => _InvitePageState();
@@ -30,6 +48,10 @@ class InvitePage extends StatefulWidget {
 class _InvitePageState extends State<InvitePage> {
   late final InviteController _controller =
       widget.controller ?? InviteController(uri: widget.uri);
+
+  bool _savingPhrase = false;
+  String? _savePhraseMessage;
+  String? _savePhraseError;
 
   @override
   void initState() {
@@ -48,6 +70,38 @@ class _InvitePageState extends State<InvitePage> {
   void _onChanged() {
     if (_controller.finished && mounted) {
       context.go(_controller.landingRoute);
+    }
+  }
+
+  Future<void> _savePhraseToFile() async {
+    final phrase = _controller.recoveryPhrase;
+    if (_savingPhrase || phrase.isEmpty) return;
+    setState(() {
+      _savingPhrase = true;
+      _savePhraseMessage = null;
+      _savePhraseError = null;
+    });
+    try {
+      final outcome = await saveRecoveryPhraseFile(
+        phrase: phrase,
+        username: _controller.username,
+        savedAt: widget.now?.call(),
+        isWeb: widget.isWeb,
+        saveBytes: widget.savePhraseBytes,
+      );
+      if (!mounted) return;
+      setState(() {
+        _savingPhrase = false;
+        _savePhraseMessage = outcome == RecoveryPhraseSaveOutcome.saved
+            ? recoveryPhraseSavedMessage
+            : null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _savingPhrase = false;
+        _savePhraseError = recoveryPhraseSaveError(error);
+      });
     }
   }
 
@@ -118,6 +172,12 @@ class _InvitePageState extends State<InvitePage> {
                       _controller.recoveryPhrase,
                       message: 'Recovery words copied to clipboard',
                     ),
+              onSavePhrase: _controller.recoveryPhrase.isEmpty
+                  ? null
+                  : _savePhraseToFile,
+              isSavingPhrase: _savingPhrase,
+              savePhraseMessage: _savePhraseMessage,
+              savePhraseError: _savePhraseError,
               onEnableBackup: () => _controller.enablePhotoBackup(
                 pick: _pickDevice,
                 askMobileData: () => askForMobileDataBackup(this.context),

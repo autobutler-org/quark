@@ -205,6 +205,7 @@ class _SetupPageState extends State<SetupPage> {
                       ),
                       1 => RecoveryPhraseStep(
                         phrase: _recoveryPhrase!,
+                        username: _usernameController.text.trim(),
                         acknowledged: _phraseAcknowledged,
                         onAcknowledgedChanged: (v) =>
                             setState(() => _phraseAcknowledged = v ?? false),

@@ -26,6 +26,10 @@ void main() {
     ValueChanged<bool>? onAcknowledgedChanged,
     VoidCallback? onContinueFromPhrase,
     VoidCallback? onCopyPhrase,
+    VoidCallback? onSavePhrase,
+    bool isSavingPhrase = false,
+    String? savePhraseMessage,
+    String? savePhraseError,
     VoidCallback? onEnableBackup,
     VoidCallback? onSkipBackup,
     VoidCallback? onOpenPhotos,
@@ -50,6 +54,10 @@ void main() {
     onAcknowledgedChanged: onAcknowledgedChanged ?? (_) {},
     onContinueFromPhrase: onContinueFromPhrase ?? () {},
     onCopyPhrase: onCopyPhrase,
+    onSavePhrase: onSavePhrase,
+    isSavingPhrase: isSavingPhrase,
+    savePhraseMessage: savePhraseMessage,
+    savePhraseError: savePhraseError,
     onEnableBackup: onEnableBackup ?? () {},
     onSkipBackup: onSkipBackup ?? () {},
     onOpenPhotos: onOpenPhotos ?? () {},
@@ -162,6 +170,61 @@ void main() {
     expect(acknowledged, isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports(
+    'recoveryPhrase step offers copy and save to file with unprotected-file notice and feedback',
+    (tester, size) async {
+      var copied = false;
+      var saved = false;
+      await pumpAt(
+        tester,
+        buildView(
+          step: InvitationOnboardingStep.recoveryPhrase,
+          onCopyPhrase: () => copied = true,
+          onSavePhrase: () => saved = true,
+          savePhraseMessage: 'Recovery phrase saved.',
+        ),
+        size: size,
+      );
+
+      expect(find.textContaining('plain, unprotected text'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('invite_phrase_save_status')),
+        findsOneWidget,
+      );
+      expect(find.text('Recovery phrase saved.'), findsOneWidget);
+
+      final copy = find.byKey(const ValueKey('invite_phrase_copy'));
+      await tester.ensureVisible(copy);
+      await tester.tap(copy);
+      await tester.pump();
+      expect(copied, isTrue);
+
+      final save = find.byKey(const ValueKey('invite_phrase_save'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pump();
+      expect(saved, isTrue);
+      expect(tester.takeException(), isNull);
+
+      await pumpAt(
+        tester,
+        buildView(
+          step: InvitationOnboardingStep.recoveryPhrase,
+          onCopyPhrase: () {},
+          onSavePhrase: () {},
+          savePhraseError: "Couldn't save the recovery phrase.",
+        ),
+        size: size,
+      );
+      expect(
+        find.byKey(const ValueKey('invite_phrase_save_error')),
+        findsOneWidget,
+      );
+      expect(find.text("Couldn't save the recovery phrase."), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testBothViewports(
     'photoBackup step offers one-tap backup and plain progress message',

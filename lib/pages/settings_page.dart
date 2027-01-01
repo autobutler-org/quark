@@ -1302,6 +1302,7 @@ class _SettingsPageState extends State<SettingsPage> {
       builder: (ctx) => ListenableBuilder(
         listenable: controller,
         builder: (ctx, _) => NewRecoveryPhraseDialog(
+          username: AppSettings.instance.username,
           isWorking: controller.isWorking,
           error: controller.error,
           phrase: controller.phrase,

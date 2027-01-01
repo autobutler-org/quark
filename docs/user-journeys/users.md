@@ -599,8 +599,8 @@ and has no account session yet.
    **Have an invitation?** on the sign-in screen and paste the link or code).
 2. Wait while the phone connects to the household Quark automatically and greets you with **Welcome, grandma**.
 3. Choose a password of at least 8 characters, enter it a second time to confirm, and tap **Continue**.
-4. Write down the 16 recovery words shown on screen, check **I have written down or saved my recovery words.**, and
-   tap **Continue**.
+4. Write down, copy, or save the 16 recovery words to a file (`quark-recovery-phrase-<username>.txt`, plain unprotected
+   text, as in JN-AUTH-001), check **I have written down or saved my recovery words.**, and tap **Continue**.
 5. On **Back up your phone's photos?**, read that your photos and videos stay on your Quark at home, and tap
    **Turn on photo backup**.
 6. Allow photo library access when the phone asks, answer **Also use mobile data when you're away?**, read the plain progress line (such as "Checking the photos on this
@@ -633,7 +633,8 @@ and has no account session yet.
 - Keys: `users_invite`, `invite_user_username`, `invite_user_submit`, `share_invitation_qr`,
   `share_invitation_copy_link`, `share_invitation_copy_code`, `pending_invitation_<id>`,
   `pending_invitation_cancel_<id>`, `sign_in_have_invitation`, `invite_code_input`, `invite_password_field`,
-  `invite_confirm_password_field`, `invite_password_submit`, `invite_phrase_ack`, `invite_phrase_continue`,
+  `invite_confirm_password_field`, `invite_password_submit`, `invite_phrase_copy`, `invite_phrase_save`,
+  `invite_phrase_save_status`, `invite_phrase_save_error`, `invite_phrase_ack`, `invite_phrase_continue`,
   `invite_backup_enable`, `phone_backup_mobile_data_confirm`, `phone_backup_mobile_data_cancel`, `invite_backup_skip`, `invite_backup_progress`, `invite_open_photos`.
 
 ---

@@ -17,8 +17,8 @@ Covers first-boot setup, login, logout, password recovery, and the demo.
 5. Re-enter the password in the confirm field.
 6. Tap **Create account**.
 7. A recovery phrase is displayed (16 words).
-8. Copy or write down the phrase.
-9. Check the acknowledgement checkbox ("I've saved my recovery phrase").
+8. Copy, save to a file, or write down the phrase.
+9. Check the acknowledgment checkbox ("I have saved my recovery phrase somewhere safe.").
 10. Tap **Continue**.
 11. App presents a theme selection step (light / dark / system).
 12. Choose a theme.
@@ -35,6 +35,10 @@ Covers first-boot setup, login, logout, password recovery, and the demo.
 - Each of the three steps says where it is above its content, with a bar filled that far: "Step 1 of 3 — Create
   account", "Step 2 of 3 — Recovery phrase", "Step 3 of 3 — Theme" (#2026).
 - Recovery phrase is shown exactly once and is not recoverable from the UI after dismissal.
+- **Save to a file** builds a plain-text file on the device (`quark-recovery-phrase-<username>.txt`) holding the
+  username, saved date, purpose, warning, and exact words, and opens the platform save dialog (or starts a browser
+  download on web, without claiming it was saved). The screen notes that a saved file is plain, unprotected text;
+  canceling or failing leaves the words on screen and the checkbox unchecked.
 - The app makes the phrase, not the Quark, and sends the Quark only a key derived from it (#2430).
 - Weak password or mismatched confirm should show inline validation errors before submit.
 - On a Quark that can be renamed, step 11 also offers to name it (JN-AUTH-019).
@@ -124,8 +128,9 @@ Covers first-boot setup, login, logout, password recovery, and the demo.
 
 - Recovering never sends the new password to the Quark, only a key derived from it (#2430).
 - An account whose phrase the Quark made, and that has not yet signed in from an updated app (JN-AUTH-016), sends
-  that phrase this once and is shown a new recovery phrase after step 8, with the same acknowledgment checkbox and
-  **Continue**; Back stays on the phrase until then. The old phrase stops working.
+  that phrase this once and is shown a new recovery phrase after step 8, with copy, **Save to a file**, the same
+  acknowledgment checkbox, and **Continue** (as in JN-AUTH-001); Back stays on the phrase until then. The old phrase
+  stops working.
 - Once an account has a phrase the app made, recovering it sends only a key derived from the phrase, unless the
   Quark answers that the account has none, as a reset Quark does; then the phrase goes out that once, as above.
 - The account's vault and chat identity survive the recovery when their keys carry a phrase wrap: the phrase was
@@ -203,7 +208,8 @@ account on this Quark.
 4. Enter a username, for example `bob`.
 5. Enter a password, and enter it again to confirm.
 6. Tap **Send request**.
-7. The recovery phrase for the new account is displayed.
+7. The recovery phrase for the new account is displayed. Copy, save it to a file (`quark-recovery-phrase-<username>.txt`,
+   as in JN-AUTH-001), or write it down.
 8. Check the acknowledgment checkbox.
 9. Tap **Continue**.
 
@@ -286,7 +292,8 @@ account on this Quark.
 1. Navigate to `/login`.
 2. Enter the username and the initial password the admin gave you.
 3. Tap **Sign in**.
-4. The account's recovery phrase is displayed.
+4. The account's recovery phrase is displayed. Copy, save it to a file (`quark-recovery-phrase-<username>.txt`, as in
+   JN-AUTH-001), or write it down.
 5. Check the acknowledgment checkbox.
 6. Tap **Continue**.
 
@@ -356,7 +363,8 @@ sign-in is the same step (JN-AUTH-013).
 1. Navigate to `/login`.
 2. Enter the username and password.
 3. Tap **Sign in**.
-4. A new recovery phrase is displayed.
+4. A new recovery phrase is displayed. Copy, save it to a file (`quark-recovery-phrase-<username>.txt`, as in
+   JN-AUTH-001), or write it down.
 5. Check the acknowledgment checkbox.
 6. Tap **Continue**.
 
@@ -612,7 +620,8 @@ want a copy of it, such as one sealed in an envelope, to stop working.
 2. Tap **New recovery phrase**. An account whose phrase is short also sees a prompt card with the same button.
 3. Read that the old phrase stops working and that any envelope or copy holding it needs replacing.
 4. Enter the account's password and tap **Make phrase**.
-5. A new recovery phrase is displayed.
+5. A new recovery phrase is displayed. Copy, save it to a file (`quark-recovery-phrase-<username>.txt`, as in
+   JN-AUTH-001), or write it down.
 6. Check the acknowledgment checkbox and tap **Continue**.
 
 **Expected result:**
@@ -626,6 +635,7 @@ want a copy of it, such as one sealed in an envelope, to stop working.
 
 - A wrong password shows an error and changes nothing; the old phrase keeps working.
 - The dialog cannot be dismissed by tapping outside it, because the new phrase is never shown again.
+- Save confirmations (on native platforms) and save errors appear inline inside the dialog so they stay visible.
 
 ---
 
