@@ -622,6 +622,37 @@ void main() {
         handle.dispose();
       }
     });
+
+    for (final (label, brightness, tokens) in [
+      ('dark', Brightness.dark, QuarkTokens.dark),
+      ('light', Brightness.light, QuarkTokens.light),
+    ]) {
+      testWidgets('$label: running and paused fills take token colors', (
+        tester,
+      ) async {
+        await pumpAt(
+          tester,
+          const QuarkBookCountdownLine(progress: 0.5),
+          brightness: brightness,
+        );
+        final running = tester.widget<LinearProgressIndicator>(
+          find.byKey(const ValueKey('book_auto_advance_countdown')),
+        );
+        expect(running.backgroundColor, tokens.border);
+        expect(running.valueColor?.value, tokens.primary);
+
+        await pumpAt(
+          tester,
+          const QuarkBookCountdownLine(progress: 0.5, isPaused: true),
+          brightness: brightness,
+        );
+        final paused = tester.widget<LinearProgressIndicator>(
+          find.byKey(const ValueKey('book_auto_advance_countdown')),
+        );
+        expect(paused.backgroundColor, tokens.border);
+        expect(paused.valueColor?.value, tokens.mutedForeground);
+      });
+    }
   });
 
   /// Compact on-screen controls for hands-free auto-advance (#4915): renders
@@ -721,16 +752,34 @@ void main() {
       expect(faster.onPressed, isNull);
     });
 
-    testWidgets('dims the speed readout while paused', (tester) async {
-      await pumpAt(
+    for (final (label, brightness, tokens) in [
+      ('dark', Brightness.dark, QuarkTokens.dark),
+      ('light', Brightness.light, QuarkTokens.light),
+    ]) {
+      testWidgets('$label: dims the speed readout while paused', (
         tester,
-        bar(isPaused: true, onSlower: () {}, onFaster: () {}),
-      );
-      final pausedSpeed = tester.widget<Text>(
-        find.byKey(const ValueKey('book_auto_advance_speed')),
-      );
-      expect(pausedSpeed.style?.color, QuarkTokens.dark.mutedForeground);
-    });
+      ) async {
+        await pumpAt(
+          tester,
+          bar(onSlower: () {}, onFaster: () {}),
+          brightness: brightness,
+        );
+        final runningSpeed = tester.widget<Text>(
+          find.byKey(const ValueKey('book_auto_advance_speed')),
+        );
+        expect(runningSpeed.style?.color, tokens.foreground);
+
+        await pumpAt(
+          tester,
+          bar(isPaused: true, onSlower: () {}, onFaster: () {}),
+          brightness: brightness,
+        );
+        final pausedSpeed = tester.widget<Text>(
+          find.byKey(const ValueKey('book_auto_advance_speed')),
+        );
+        expect(pausedSpeed.style?.color, tokens.mutedForeground);
+      });
+    }
 
     testBothViewports('meets tap target guidelines', (tester, size) async {
       await pumpAt(

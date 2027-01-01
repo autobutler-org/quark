@@ -27,7 +27,27 @@ void main() {
     const errors = 'lib/utils/error_text.dart';
     copies[errors] = _copyTexts(File(errors).readAsStringSync());
 
+    const privacyPage = 'lib/pages/privacy_page.dart';
+    copies[privacyPage] = _allDartLiterals(
+      File(privacyPage).readAsStringSync(),
+    );
+    for (final file in _dartFiles(Directory('lib/widgets/privacy'))) {
+      copies[file.path] = _allDartLiterals(file.readAsStringSync());
+    }
+    const privacyDoc = 'docs/privacy-policy.md';
+    copies[privacyDoc] = [File(privacyDoc).readAsStringSync()];
+
     expect(copies.values.expand((texts) => texts), isNotEmpty);
+    expect(
+      copies[privacyPage]!.join('\n'),
+      contains('Optional Remote Access'),
+      reason: 'the scan missed PrivacyPage inline disclosure copy',
+    );
+    expect(
+      copies[privacyDoc]!.single,
+      contains('Optional Remote Access'),
+      reason: 'the scan missed docs/privacy-policy.md',
+    );
 
     final hits = <String>[];
     for (final entry in copies.entries) {
@@ -65,6 +85,33 @@ void main() {
     expect(extracted, contains('First hintSecond hint'));
     expect(extracted, containsAll(['Alpha label', 'Beta label']));
   });
+
+  test('_allDartLiterals extracts inline widget copy and skips directives', () {
+    const sample = '''
+      import 'package:tailnet_flutter/tailnet_flutter.dart';
+      // wireguard comment should be ignored
+      Widget build() => const PrivacyTopic(
+        title: 'Optional ' 'Remote Access',
+        body: 'Traffic is end-to-end encrypted.',
+      );
+    ''';
+
+    final extracted = _allDartLiterals(sample);
+    expect(extracted.join(' '), isNot(contains('tailnet')));
+    expect(extracted.join(' '), isNot(contains('wireguard')));
+    expect(extracted.join(), contains('Optional Remote Access'));
+    expect(extracted, contains('Traffic is end-to-end encrypted.'));
+  });
+}
+
+List<String> _allDartLiterals(String source) {
+  final withoutDirectivesOrComments = [
+    for (final line in source.split('\n'))
+      if (!line.trimLeft().startsWith('//') &&
+          !RegExp(r'^\s*(?:import|export|part)\s+').hasMatch(line))
+        line,
+  ].join('\n');
+  return _literals(withoutDirectivesOrComments);
 }
 
 List<File> _dartFiles(Directory root) => root

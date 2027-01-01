@@ -398,6 +398,51 @@ func seventeenPoints() []CurvePoint {
 	return pts
 }
 
+// TestAdjustmentsReadLevelsAndCurvesAsTheRequestSendsThem: the JSON a client
+// sends decodes to what Validate and the renderer read, and adjustments
+// without levels or curves write none.
+func TestAdjustmentsReadLevelsAndCurvesAsTheRequestSendsThem(t *testing.T) {
+	var adj Adjustments
+	err := json.Unmarshal([]byte(`{"shadows":0.2,"levels":{"red":{"black":0.1,"white":0.9,"gamma":1.5}},`+
+		`"curves":{"rgb":[{"x":0,"y":0},{"x":0.5,"y":0.6},{"x":1,"y":1}]}}`), &adj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adj.Levels.Red == nil || *adj.Levels.Red != (Level{0.1, 0.9, 1.5}) || len(adj.Curves.RGB) != 3 || adj.Curves.RGB[1] != (CurvePoint{0.5, 0.6}) {
+		t.Fatalf("decoded %+v", adj)
+	}
+	if err := adj.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(Adjustments{Tint: 0.1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte("levels")) || bytes.Contains(out, []byte("curves")) {
+		t.Fatalf("adjustments without levels or curves wrote %s", out)
+	}
+}
+
+func TestAdjustmentsReadColorBandsAsTheRequestSendsThem(t *testing.T) {
+	var adj Adjustments
+	if err := json.Unmarshal([]byte(`{"hsl":{"aqua":{"hue":0.2,"saturation":-0.5,"luminance":1}}}`), &adj); err != nil {
+		t.Fatal(err)
+	}
+	if adj.HSL.Aqua != (ColorBand{0.2, -0.5, 1}) || adj.IsIdentity() || adj.Validate() != nil {
+		t.Fatalf("decoded %+v", adj)
+	}
+	out, err := json.Marshal(Adjustments{Tint: 0.1, HSL: HSL{Blue: ColorBand{Hue: 0.5}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"hsl":{"blue":{"hue":0.5,"saturation":0,"luminance":0}}`; !bytes.Contains(out, []byte(want)) {
+		t.Fatalf("wrote %s, want it to hold %s", out, want)
+	}
+	if out, _ = json.Marshal(Adjustments{Tint: 0.1}); bytes.Contains(out, []byte("hsl")) {
+		t.Fatalf("adjustments without color bands wrote %s", out)
+	}
+}
+
 // TestColorBandsBlendSmoothlyAroundTheCircle turns a fully saturated color
 // around the hue circle a tenth of a degree at a time, with every band set
 // differently, and checks that no step jumps: the blend between two bands

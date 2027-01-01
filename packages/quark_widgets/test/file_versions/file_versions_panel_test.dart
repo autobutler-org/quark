@@ -253,6 +253,33 @@ void main() {
     }
   });
 
+  for (final (label, brightness) in [
+    ('dark', Brightness.dark),
+    ('light', Brightness.light),
+  ]) {
+    testWidgets('$label: the error and the notice take token colors', (
+      tester,
+    ) async {
+      await pumpPanel(
+        tester,
+        brightness: brightness,
+        error: 'Read-only.',
+        notice: 'Restored.',
+      );
+
+      final tokens = QuarkThemeColor.classic.tokensFor(brightness);
+      expect(
+        tester.widget<Text>(find.text('Read-only.')).style?.color,
+        tokens.error,
+      );
+      expect(
+        tester.widget<Text>(find.text('Restored.')).style?.color,
+        tokens.success,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testBothViewports('survives long labels and a long history', (
     tester,
     size,
