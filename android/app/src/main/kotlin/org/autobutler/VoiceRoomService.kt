@@ -2,6 +2,7 @@ package org.autobutler
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -22,12 +23,14 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.lang.ref.WeakReference
 
 /**
  * Keeps a chat voice room going with the phone locked or another app open
@@ -43,8 +46,12 @@ object VoiceRoomChannel {
     /** What the notification shows. */
     class Status(val title: String, val isMuted: Boolean, val canTalk: Boolean)
 
+    private const val CAMERA_PERMISSION_REQUEST = 5845
+
     private var channel: MethodChannel? = null
     private var appContext: Context? = null
+    private var activityRef: WeakReference<Activity>? = null
+    private var pendingCameraPermission: MethodChannel.Result? = null
     private var sound: VoiceRoomSound? = null
 
     /** The room the app is in. Null when it is in none, which ends the service. */
@@ -59,6 +66,7 @@ object VoiceRoomChannel {
 
     fun attach(messenger: BinaryMessenger, context: Context) {
         appContext = context.applicationContext
+        activityRef = (context as? Activity)?.let(::WeakReference)
         channel = MethodChannel(messenger, "org.autobutler.quark/voice_room").also {
             it.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -70,6 +78,7 @@ object VoiceRoomChannel {
                         stop()
                         result.success(null)
                     }
+                    "requestCameraPermission" -> requestCameraPermission(result)
                     else -> result.notImplemented()
                 }
             }
@@ -79,7 +88,44 @@ object VoiceRoomChannel {
     /** The app's engine is going, and the room with it. */
     fun detach() {
         stop()
+        pendingCameraPermission?.success(false)
+        pendingCameraPermission = null
+        activityRef = null
         channel = null
+    }
+
+    fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
+        if (requestCode != CAMERA_PERMISSION_REQUEST) return false
+        val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        pendingCameraPermission?.success(granted)
+        pendingCameraPermission = null
+        return true
+    }
+
+    private fun requestCameraPermission(result: MethodChannel.Result) {
+        val context = appContext
+        if (context == null) {
+            result.success(false)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        val activity = activityRef?.get()
+        if (activity == null) {
+            result.success(false)
+            return
+        }
+        pendingCameraPermission?.success(false)
+        pendingCameraPermission = result
+        ActivityCompat.requestPermissions(
+            activity,
+            arrayOf(Manifest.permission.CAMERA),
+            CAMERA_PERMISSION_REQUEST,
+        )
     }
 
     internal fun tell(event: String, arguments: Map<String, Boolean>? = null) {

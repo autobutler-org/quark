@@ -106,6 +106,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (LocalAlertsChannel.onRequestPermissionsResult(requestCode, grantResults)) return
         if (PhoneCalendarChannel.onRequestPermissionsResult(this, requestCode)) return
+        if (VoiceRoomChannel.onRequestPermissionsResult(requestCode, grantResults)) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 

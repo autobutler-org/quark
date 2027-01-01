@@ -37,11 +37,28 @@ final class VoiceRoomChannel: NSObject {
       case "stop":
         self?.stop()
         result(nil)
+      case "requestCameraPermission":
+        Self.requestCameraPermission(result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
     }
     self.channel = channel
+  }
+
+  private static func requestCameraPermission(result: @escaping FlutterResult) {
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .authorized:
+      result(true)
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .video) { granted in
+        DispatchQueue.main.async { result(granted) }
+      }
+    case .denied, .restricted:
+      result(false)
+    @unknown default:
+      result(false)
+    }
   }
 
   private func start() {

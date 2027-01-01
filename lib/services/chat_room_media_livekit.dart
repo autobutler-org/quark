@@ -191,20 +191,21 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     if (!_over) _onEvent(const ChatRoomMicrophonesChanged());
   }
 
-  /// Whether the app chooses the microphone here. The plugin switches it on
-  /// Linux too, but never says that one was plugged in or removed there. A
-  /// phone's moves with its sound, which is #5942's.
+  /// Whether the app chooses the microphone here. On Linux the plugin switches
+  /// microphones without reporting hot-plug changes, so opening the list reads
+  /// them again (#6038). A phone's moves with its sound, which is #5942's.
   static bool get _canChoose => kIsWeb || _isDesktop;
 
   /// Whether the microphone belongs to WebRTC as a whole rather than to the
-  /// stream, as it does in the Mac and Windows apps.
+  /// stream, as it does in the Mac, Windows and Linux apps.
   static bool get _isDesktop =>
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows);
+          defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
 
-  /// The id under which a Mac and Chrome list the default microphone a second
-  /// time. Chrome on Windows also lists the one for calls again.
+  /// The id under which a Mac, Linux and Chrome list the default microphone a
+  /// second time. Chrome on Windows also lists the one for calls again.
   static const _defaultId = 'default';
   static const _aliases = {'', _defaultId, 'communications'};
 
@@ -232,9 +233,9 @@ class LiveKitRoomMedia implements ChatRoomMedia {
         device.deviceId,
     ];
     if (id == null) {
-      final usual = defaultTargetPlatform == TargetPlatform.macOS
-          ? _defaultId
-          : windowsDefaultMicrophone();
+      final usual = defaultTargetPlatform == TargetPlatform.windows
+          ? windowsDefaultMicrophone()
+          : _defaultId;
       return listed.contains(usual) ? usual : listed.firstOrNull;
     }
     if (!listed.contains(id)) throw StateError('the microphone is gone');

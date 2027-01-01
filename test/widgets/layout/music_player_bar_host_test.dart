@@ -419,6 +419,7 @@ void main() {
       await tester.pump();
       await tester.tap(button);
       await tester.pumpAndSettle();
+      expect(rooms.microphoneRefreshes, 1);
       expect(find.text('System default'), findsOneWidget);
       expect(find.text('USB Headset'), findsOneWidget);
 

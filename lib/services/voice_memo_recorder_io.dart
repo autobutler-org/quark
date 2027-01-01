@@ -6,13 +6,51 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 
 /// The `dart:io` half of `VoiceMemoRecorder`: an AAC `.m4a` in a temporary
-/// file, recorded everywhere but on Linux.
+/// file.
 ///
 /// Each writes an ordinary MP4, not a fragmented one (AVAudioFile as an M4A on
-/// iOS and macOS, MediaMuxer on Android, Media Foundation on Windows), which
-/// the Quark's trim job cuts. On Linux `record` needs command-line
-/// tools installed, so it does not offer Record.
-bool get voiceMemoSupported => defaultTargetPlatform != TargetPlatform.linux;
+/// iOS and macOS, MediaMuxer on Android, Media Foundation on Windows, and
+/// `parecord` piped into `ffmpeg` on Linux), which the Quark's trim job cuts.
+///
+/// On Linux `record_linux` spawns two external command-line tools that neither
+/// the AppImage nor the Nix desktop package bundles: `parecord` (from
+/// `pulseaudio-utils` or `pipewire-pulse`) to capture PCM and `ffmpeg` to
+/// encode `.m4a` AAC. Recording is offered on Linux when both executables are
+/// found on `PATH` (#6038).
+bool get voiceMemoSupported =>
+    defaultTargetPlatform != TargetPlatform.linux ||
+    (debugLinuxVoiceToolsOverride ?? _linuxToolsInstalled);
+
+/// Overrides Linux voice-tool detection in tests.
+@visibleForTesting
+bool? debugLinuxVoiceToolsOverride;
+
+String? _checkedPath;
+bool? _cachedLinuxTools;
+
+bool get _linuxToolsInstalled {
+  final current = Platform.environment['PATH'] ?? '';
+  if (_checkedPath != current || _cachedLinuxTools == null) {
+    _checkedPath = current;
+    _cachedLinuxTools = hasLinuxVoiceTools(path: current);
+  }
+  return _cachedLinuxTools!;
+}
+
+/// Whether `record_linux`'s required `parecord` and `ffmpeg` executables exist
+/// on [path] (or `PATH` when null).
+@visibleForTesting
+bool hasLinuxVoiceTools({String? path}) {
+  final dirs = (path ?? Platform.environment['PATH'] ?? '')
+      .split(':')
+      .where((d) => d.isNotEmpty)
+      .toList();
+  bool has(String binary) => dirs.any((dir) {
+    final stat = File('$dir/$binary').statSync();
+    return stat.type == FileSystemEntityType.file && (stat.mode & 0x49) != 0;
+  });
+  return has('parecord') && has('ffmpeg');
+}
 
 /// The extension of a memo recorded here.
 const String voiceMemoExtension = 'm4a';

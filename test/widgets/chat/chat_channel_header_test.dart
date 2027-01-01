@@ -178,38 +178,51 @@ void main() {
     expect(key('chat_channel_menu_divider'), findsNothing);
   });
 
-  // #2427, #5629: the menu names the levels, ticks the one in force and
-  // reports the one tapped.
-  testWidgets('chooses which messages alert', (tester) async {
-    final chosen = <ChatAlertLevel>[];
-    for (final level in ChatAlertLevel.values) {
-      await pumpHeader(
-        tester,
-        size,
-        ChatChannelHeader(
-          name: 'family',
-          alertLevel: ChatAlertLevel.mentions,
-          onAlertLevel: chosen.add,
-        ),
-      );
-      await openMenu(tester);
-      for (final label in ['All messages', 'Mentions only', 'Muted']) {
-        expect(find.text(label), findsOneWidget);
+  // #2427, #5629, #6038: the menu names the levels, ticks the one in force,
+  // explains why Mentions only has no closed-app alerts, and reports the one
+  // tapped.
+  for (final menuSize in const [narrowViewport, wideViewport]) {
+    testWidgets('chooses which messages alert at $menuSize', (tester) async {
+      final chosen = <ChatAlertLevel>[];
+      for (final level in ChatAlertLevel.values) {
+        await pumpHeader(
+          tester,
+          menuSize,
+          ChatChannelHeader(
+            name: 'family',
+            alertLevel: ChatAlertLevel.mentions,
+            onAlertLevel: chosen.add,
+          ),
+        );
+        await openMenu(tester);
+        for (final label in ['All messages', 'Mentions only', 'Muted']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        expect(
+          find.descendant(
+            of: key('chat_channel_alerts_mentions'),
+            matching: find.text(
+              'No alerts while Quark is closed, because messages are '
+              'end-to-end encrypted.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: key('chat_channel_alerts_mentions'),
+            matching: find.byIcon(QuarkIcons.check),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(QuarkIcons.check), findsOneWidget);
+        await tester.tap(key('chat_channel_alerts_${level.name}'));
+        await tester.pumpAndSettle();
       }
-      expect(
-        find.descendant(
-          of: key('chat_channel_alerts_mentions'),
-          matching: find.byIcon(QuarkIcons.check),
-        ),
-        findsOneWidget,
-      );
-      expect(find.byIcon(QuarkIcons.check), findsOneWidget);
-      await tester.tap(key('chat_channel_alerts_${level.name}'));
-      await tester.pumpAndSettle();
-    }
-    expect(chosen, ChatAlertLevel.values);
-    expect(tester.takeException(), isNull);
-  });
+      expect(chosen, ChatAlertLevel.values);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a direct message offers no mentions only', (tester) async {
     await pumpHeader(

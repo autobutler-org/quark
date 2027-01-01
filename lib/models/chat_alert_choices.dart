@@ -5,16 +5,26 @@ enum ChatAlertLevel {
   /// Every new message, which is the default.
   all('All messages'),
 
-  /// Only a message that mentions the account.
-  mentions('Mentions only'),
+  /// Only a message that mentions the account. Closed-app alerts cannot check
+  /// for mentions because messages are end-to-end encrypted (#6038).
+  mentions(
+    'Mentions only',
+    note:
+        'No alerts while Quark is closed, because messages are end-to-end '
+        'encrypted.',
+  ),
 
   /// None, mentions included.
   muted('Muted');
 
-  const ChatAlertLevel(this.label);
+  const ChatAlertLevel(this.label, {this.note});
 
   /// What the channel's menu calls it.
   final String label;
+
+  /// What else the channel's menu says under [label], when a choice has a
+  /// limit to explain.
+  final String? note;
 }
 
 /// Why a new message alerts, which decides what the alert says.
