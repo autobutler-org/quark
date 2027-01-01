@@ -53,24 +53,81 @@ void main() {
     );
   });
 
+  ({Uint8List pcm, int sampleRate, int channels, int bitsPerSample}) wavData(
+    Uint8List bytes,
+  ) {
+    final data = ByteData.sublistView(bytes);
+    expect(String.fromCharCodes(bytes.sublist(0, 4)), 'RIFF');
+    expect(
+      data.getUint32(4, Endian.little),
+      bytes.length - 8,
+      reason: 'RIFF size matches file length',
+    );
+    expect(String.fromCharCodes(bytes.sublist(8, 12)), 'WAVE');
+    int? channels;
+    int? sampleRate;
+    int? bitsPerSample;
+    Uint8List? pcm;
+    var at = 12;
+    while (at + 8 <= bytes.length) {
+      final type = String.fromCharCodes(bytes.sublist(at, at + 4));
+      final size = data.getUint32(at + 4, Endian.little);
+      final content = at + 8;
+      if (type == 'fmt ') {
+        expect(data.getUint16(content, Endian.little), 1);
+        channels = data.getUint16(content + 2, Endian.little);
+        sampleRate = data.getUint32(content + 4, Endian.little);
+        bitsPerSample = data.getUint16(content + 14, Endian.little);
+      } else if (type == 'data') {
+        pcm = bytes.sublist(content, content + size);
+      }
+      at = content + size + (size.isOdd ? 1 : 0);
+    }
+    return (
+      pcm: pcm!,
+      sampleRate: sampleRate!,
+      channels: channels!,
+      bitsPerSample: bitsPerSample!,
+    );
+  }
+
+  test('Firefox WAV clips join their PCM samples in order (#6040)', () async {
+    final wav = clip('firefox.wav');
+    final (file, joined) = await join([wav, wav]);
+
+    expect(joined, [true, true]);
+    final single = wavData(wav);
+    final combined = wavData(file);
+    expect(combined.sampleRate, 16000);
+    expect(combined.channels, 1);
+    expect(combined.bitsPerSample, 16);
+    expect(combined.pcm, [...single.pcm, ...single.pcm]);
+  });
+
   test('clips in another setup or format are left out', () async {
     final plain = clip('plain.m4a');
+    final wav = clip('firefox.wav');
     final (file, joined) = await join([
-      clip('firefox.wav'),
       plain,
+      wav,
       clip('plain_44100.m4a'),
       Uint8List(3),
       Uint8List.sublistView(plain, 0, plain.length - 40),
       plain,
     ]);
 
-    expect(joined, [false, true, false, false, false, true]);
+    expect(joined, [true, false, false, false, false, true]);
     final frames = mp4Frames(plain).frames;
     expect(mp4Frames(file).frames, [...frames, ...frames]);
+
+    final (wavFile, wavJoined) = await join([wav, plain, wav]);
+    expect(wavJoined, [true, false, true]);
+    final singleWav = wavData(wav);
+    expect(wavData(wavFile).pcm, [...singleWav.pcm, ...singleWav.pcm]);
   });
 
   test('no byte of a damaged clip makes it fail or outgrow the clip', () async {
-    for (final name in ['plain.m4a', 'fragmented.m4a']) {
+    for (final name in ['plain.m4a', 'fragmented.m4a', 'firefox.wav']) {
       final whole = clip(name);
       final random = math.Random(1);
       for (var i = 0; i < 2000; i++) {
@@ -123,11 +180,17 @@ void main() {
         isA<VoiceClipsOutnumbered>().having((e) => e.clips, 'clips', [1, 3]),
       ),
     );
+    await expectLater(
+      join([clip('plain.m4a'), clip('firefox.wav'), clip('firefox.wav')]),
+      throwsA(
+        isA<VoiceClipsOutnumbered>().having((e) => e.clips, 'clips', [1, 2]),
+      ),
+    );
   });
 
   test('with nothing to join it says so', () async {
     await expectLater(
-      join([clip('firefox.wav')]),
+      join([Uint8List(16)]),
       throwsA(
         isA<MessageException>().having(
           (e) => e.message,

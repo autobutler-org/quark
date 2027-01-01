@@ -389,13 +389,19 @@ class _SpreadsheetEditorPageState extends State<SpreadsheetEditorPage> {
             title: _dirty ? '$_displayName •' : _displayName,
             fileNameForIcon: widget.filePath.split('/').last,
             actions: [
-              if (!_loading && error == null)
+              if (!_loading && error == null) ...[
+                ShareFileButton(
+                  path: widget.filePath,
+                  deviceSerial: widget.deviceSerial,
+                  beforeSharing: _storeEdits,
+                ),
                 QuarkBarChip(
                   key: const ValueKey('spreadsheet_editor_save'),
                   icon: QuarkIcons.save,
                   label: _saving ? 'Saving...' : 'Save',
                   onPressed: _saving ? null : _manualSave,
                 ),
+              ],
             ],
           ),
           Expanded(child: contentBody),

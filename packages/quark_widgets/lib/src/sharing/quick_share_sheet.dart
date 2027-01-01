@@ -155,9 +155,13 @@ class QuickShareSheet extends StatelessWidget {
                     principal: person,
                     hasAccess: sharedKeys.contains(person.keySuffix),
                     isBusy: busyKeys.contains(person.keySuffix),
-                    onTap: () => sharedKeys.contains(person.keySuffix)
-                        ? onManage?.call()
-                        : onShare(person),
+                    onTap: () {
+                      if (!sharedKeys.contains(person.keySuffix)) {
+                        onShare(person);
+                      } else if (!isManaging) {
+                        onManage?.call();
+                      }
+                    },
                   ),
               ],
             ),

@@ -11,12 +11,16 @@ String voiceMessageName(DateTime at, String extension) =>
     _named('Voice message', at, extension);
 
 /// The file name of voice messages sent from [first] to [last], joined into
-/// one file (#5839): `Voice messages 2026-12-12 to 2026-12-14.m4a`, or the one
-/// date when they are from one day.
-String voiceMessagesName(DateTime first, DateTime last) {
+/// one file (#5839): `Voice messages 2026-12-12 to 2026-12-14.m4a`, or `.wav`
+/// when [extension] is `wav`, with the one date when they are from one day.
+String voiceMessagesName(
+  DateTime first,
+  DateTime last, [
+  String extension = 'm4a',
+]) {
   final from = _date(first);
   final to = _date(last);
-  return 'Voice messages ${from == to ? from : '$from to $to'}.m4a';
+  return 'Voice messages ${from == to ? from : '$from to $to'}.$extension';
 }
 
 String _named(String what, DateTime at, String extension) {

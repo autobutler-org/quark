@@ -47,6 +47,7 @@ class QuarkBarMenuButton extends StatelessWidget {
     this.enabled = true,
     this.isBusy = false,
     this.keepLabel = false,
+    this.badge,
     super.key,
   });
 
@@ -83,6 +84,10 @@ class QuarkBarMenuButton extends StatelessWidget {
   /// [QuarkBarChip.keepLabel].
   final bool keepLabel;
 
+  /// A childless [Badge] drawn over an icon button's top end corner, or null
+  /// for none.
+  final Widget? badge;
+
   @override
   Widget build(BuildContext context) {
     final text = label;
@@ -102,6 +107,7 @@ class QuarkBarMenuButton extends StatelessWidget {
                 tooltip: tooltip,
                 selected: selected,
                 isBusy: isBusy,
+                badge: badge,
                 onPressed: onPressed,
               )
             : QuarkBarChip(

@@ -27,13 +27,19 @@ type roomVFS struct {
 	dir  string
 	free atomic.Int64
 	// reads counts how often the free space was read, and onRead runs on each.
-	reads  atomic.Int64
-	onRead func(read int64)
+	reads   atomic.Int64
+	onRead  func(read int64)
+	freeErr atomic.Pointer[error]
 }
 
 func (f *roomVFS) FreeSpace(context.Context) (uint64, error) {
 	if f.onRead != nil {
 		f.onRead(f.reads.Add(1))
+	} else {
+		f.reads.Add(1)
+	}
+	if errPtr := f.freeErr.Load(); errPtr != nil && *errPtr != nil {
+		return 0, *errPtr
 	}
 	return uint64(max(f.free.Load()-f.written(), 0)), nil
 }
@@ -136,6 +142,50 @@ func TestGuestUpload_KeepsTheDrivesFreeMargin(t *testing.T) {
 	drive.free.Store(int64(vfs.FreeMargin("")) + drive.written() + room)
 	if w := h.uploadFile(t, token, "later.jpg", "", jpegOfSize(room-1), "application/json"); w.Code != http.StatusCreated {
 		t.Errorf("upload once there is room = %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestGuestUpload_FailsClosedWhenFreeSpaceErrors(t *testing.T) {
+	t.Parallel()
+	const room = 5 << 20
+	h, drive := newRoomHarness(t, room)
+	link := h.createLink(t, nil)
+	token := tokenOf(link.Path)
+
+	// Initial FreeSpace failure rejects before writing anything.
+	statErr := fmt.Errorf("statfs failed")
+	drive.freeErr.Store(&statErr)
+	if w := h.uploadFile(t, token, "initial-err.jpg", "", validJPEGBytes, "application/json"); w.Code != http.StatusInternalServerError {
+		t.Errorf("upload on initial FreeSpace error = %d %s, want 500", w.Code, w.Body.String())
+	}
+	if got := h.filesIn(t, link); len(got) != 0 {
+		t.Errorf("files after initial FreeSpace error = %v, want empty", got)
+	}
+
+	// Mid-stream FreeSpace failure on the second chunk fails closed, removes
+	// the unfinished write, and releases the first chunk's claim.
+	drive.freeErr.Store(nil)
+	drive.reads.Store(0)
+	drive.onRead = func(read int64) {
+		if read > 1 {
+			drive.freeErr.Store(&statErr)
+		}
+	}
+	if w := h.uploadFile(t, token, "midstream-err.jpg", "", jpegOfSize(room), "application/json"); w.Code != http.StatusInternalServerError {
+		t.Errorf("upload on mid-stream FreeSpace error = %d %s, want 500", w.Code, w.Body.String())
+	}
+	if drive.reads.Load() < 2 {
+		t.Errorf("reads = %d, want >= 2", drive.reads.Load())
+	}
+	if got := h.filesIn(t, link); len(got) != 0 {
+		t.Errorf("files after mid-stream FreeSpace error = %v, want empty", got)
+	}
+
+	// Recovery proves the aborted upload returned its claimed chunk.
+	drive.onRead = nil
+	drive.freeErr.Store(nil)
+	if w := h.uploadFile(t, token, "recovered.jpg", "", jpegOfSize(room-1), "application/json"); w.Code != http.StatusCreated {
+		t.Errorf("upload after FreeSpace recovery = %d %s, want 201", w.Code, w.Body.String())
 	}
 }
 

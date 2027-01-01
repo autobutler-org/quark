@@ -336,6 +336,38 @@ void main() {
       await owner.close(video);
     });
 
+    test(
+      "closing Android's window before pause settles does not auto-resume (#6040)",
+      () async {
+        system.shrinksApp = true;
+        final video = await open('a');
+        lifecycle([AppLifecycleState.inactive]);
+        system.change(true);
+        expect(video.player.value.isPlaying, isTrue);
+
+        // PiP closes while platform pause() is still in flight and lifecycle
+        // events arrive before pause() settles.
+        final pauseGate = platform.pauseGate = Completer<void>();
+        system.change(false, closed: true);
+        platform.playingByPlatform();
+        await settle();
+        lifecycle([
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]);
+        pauseGate.complete();
+        platform.pauseGate = null;
+        await settle();
+        await settle();
+
+        show();
+        await settle();
+        expect(video.player.value.isPlaying, isFalse);
+        await owner.close(video);
+      },
+    );
+
     test('an iPhone keeps playing only in its window', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
       final video = await open('a');

@@ -76,8 +76,7 @@ func (g *guestSpaceReader) check() error {
 	if err != nil {
 		slog.Warn("guest_upload: could not read free space", "err", err)
 		g.Close()
-		g.reporter = nil
-		return nil
+		return err
 	}
 	g.held = g.space.claim(g.serial, free, g.held)
 	g.left = g.held

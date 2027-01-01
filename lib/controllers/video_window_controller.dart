@@ -85,6 +85,7 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
   bool _isPoppedOut = false;
   AppLifecycleListener? _lifecycle;
   Timer? _hiding;
+  int _pausesInFlight = 0;
   bool _playedBeforeHiding = false;
   bool _resumes = false;
 
@@ -138,7 +139,8 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
     _voice.addListener(_onVoice);
     _accountChanges.addListener(_onAccount);
     _lifecycle = AppLifecycleListener(
-      onInactive: () => _playedBeforeHiding = session.player.value.isPlaying,
+      onInactive: () => _playedBeforeHiding =
+          _pausesInFlight == 0 && session.player.value.isPlaying,
       onPause: _onHidden,
       // Before onResume, which a window on Android never gets to.
       onShow: _onShown,
@@ -200,7 +202,17 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
   void pause() {
     _movedAt = null;
     _resumes = false;
-    unawaited(_session?.player.pause());
+    final player = _session?.player;
+    if (player != null) unawaited(_pausePlayer(player));
+  }
+
+  Future<void> _pausePlayer(VideoPlayerController player) async {
+    _pausesInFlight++;
+    try {
+      await player.pause();
+    } finally {
+      _pausesInFlight--;
+    }
   }
 
   void _closeWindow({bool savePlace = true}) {
@@ -217,6 +229,7 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
     _accountChanges.removeListener(_onAccount);
     _lifecycle?.dispose();
     _hiding?.cancel();
+    _playedBeforeHiding = false;
     _resumes = false;
     if (_isPoppedOut) unawaited(_system.stop());
     _isPoppedOut = false;
@@ -306,7 +319,10 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
     if (session == null || isOpen == _isPoppedOut) return;
     _isPoppedOut = isOpen;
     _resumes = false;
-    if (!isOpen) unawaited(_comeBack(session, closed: closed));
+    if (!isOpen) {
+      if (closed) _playedBeforeHiding = false;
+      unawaited(_comeBack(session, closed: closed));
+    }
     notifyListeners();
   }
 
@@ -316,7 +332,7 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
   Future<void> _comeBack(VideoSession session, {required bool closed}) async {
     final player = session.player;
     final plays = !closed && player.value.isPlaying;
-    await (plays ? player.play() : player.pause());
+    await (plays ? player.play() : _pausePlayer(player));
     final position = await player.position;
     if (position == null) return;
     if (!plays) await player.seekTo(position);
@@ -336,8 +352,10 @@ class VideoWindowController extends ChangeNotifier with SafeNotifier {
 
   void _hide() {
     if (_isPoppedOut && !fillsApp) return;
+    final resumes = _playedBeforeHiding;
+    _playedBeforeHiding = false;
     pause();
-    _resumes = _playedBeforeHiding;
+    _resumes = resumes;
   }
 
   void _onShown() {

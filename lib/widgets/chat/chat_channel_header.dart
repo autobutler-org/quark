@@ -58,7 +58,8 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// channel resources button; `chat_channel_notices` and
 /// `chat_channel_notices_badge` on the system notices button or menu item;
 /// `chat_channel_search` on the search button;
-/// `chat_channel_settings` on the settings button; `chat_channel_private` on
+/// `chat_channel_settings` and `chat_channel_settings_badge` on the settings or
+/// compact More button; `chat_channel_private` on
 /// the lock; `chat_channel_anonymous` on the anonymous mark;
 /// `chat_channel_retention_notice` on the auto-delete line;
 /// `chat_channel_member_list` on **Members** when it lists them;
@@ -428,6 +429,10 @@ class ChatChannelHeader extends StatelessWidget {
         const Divider(key: ValueKey('chat_channel_menu_divider')),
       ...destructive,
     ];
+    final hasFoldedCounts =
+        (!showActionsInBar && onPins != null && pinCount > 0) ||
+        (compact && onResources != null && resourceCount > 0) ||
+        (!showNoticesInBar && onNotices != null && noticeCount > 0);
     return Row(
       children: [
         Expanded(
@@ -647,6 +652,13 @@ class ChatChannelHeader extends StatelessWidget {
                 ? QuarkIcons.settings_outlined
                 : QuarkIcons.more_vert,
             tooltip: showActionsInBar ? 'Channel settings' : 'More',
+            badge: hasFoldedCounts
+                ? Badge(
+                    key: const ValueKey('chat_channel_settings_badge'),
+                    smallSize: 8,
+                    backgroundColor: tokens.primary,
+                  )
+                : null,
             menuChildren: items,
           ),
       ],
