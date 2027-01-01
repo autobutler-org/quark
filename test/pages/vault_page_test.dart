@@ -99,6 +99,13 @@ void main() {
     setViewport(tester, const Size(1280, 800));
     final vault = await pump(tester);
     expect(find.text('Set up your vault'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Your Quark password is the one you sign in to Quark with.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Quark password'), findsOneWidget);
     // The Quark re-confirms the password, so it is asked for once.
     expect(find.byKey(const ValueKey('vault_password_confirm')), findsNothing);
 
@@ -107,7 +114,7 @@ void main() {
     expect(find.text('Set up your vault'), findsOneWidget);
 
     await submitPassword(tester, _password);
-    expect(find.text('No passwords yet'), findsOneWidget);
+    expect(find.text('No logins yet'), findsOneWidget);
     expect(tester.takeException(), isNull);
     // Stops the idle timer before the test's timer check.
     vault.lock();
@@ -120,6 +127,13 @@ void main() {
     await seed();
     final vault = await pump(tester);
     expect(find.text('Your vault is locked'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'Enter your Quark password, the one you sign in to Quark with.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Quark password'), findsOneWidget);
 
     await submitPassword(tester, 'not it');
     expect(find.text(Errors.vaultWrongPassword), findsOneWidget);
@@ -203,7 +217,7 @@ void main() {
     );
     await submitPassword(tester, _password);
 
-    expect(find.text('No passwords yet'), findsOneWidget);
+    expect(find.text('No logins yet'), findsOneWidget);
     vault.lock();
   });
 
@@ -384,11 +398,12 @@ void main() {
 
       expect(
         find.textContaining(
-          'the password you had when this vault was backed up',
+          'Enter the Quark password you had when this vault was backed up.',
         ),
         findsOneWidget,
       );
-      expect(find.text('Password you sign in with'), findsOneWidget);
+      expect(find.text('Quark password from the backup'), findsOneWidget);
+      expect(find.text('Current Quark password'), findsOneWidget);
       // The prompt warns against a password someone else supplied
       // (quark-project#267).
       expect(
@@ -410,7 +425,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(vault.status, VaultStatus.unlocked);
-      expect(find.text('No passwords yet'), findsOneWidget);
+      expect(find.text('No logins yet'), findsOneWidget);
       vault.lock();
     },
   );
@@ -576,6 +591,11 @@ void main() {
           find.byKey(const ValueKey('add_recovery_phrase_banner_button')),
         );
         await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Enter your Quark password and recovery phrase'),
+          findsOneWidget,
+        );
+        expect(find.text('Quark password'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('add_recovery_phrase_password_field')),
           findsOneWidget,

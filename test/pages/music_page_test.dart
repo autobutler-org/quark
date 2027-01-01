@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/classical_music_controller.dart';
 import 'package:quark/controllers/music_controller.dart';
@@ -20,7 +23,11 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/music_service.dart';
+import 'package:quark/services/storage_service.dart';
+import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
+import 'package:quark/widgets/upload_drop_zone.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -57,8 +64,29 @@ void main() {
   late List<MusicHistoryEntry> mostHistory;
   late List<MusicPlaylistSummary> playlists;
   late MusicStatus status;
+  late Object? loadFailure;
   late Object? searchFailure;
+  late List<String> picked;
+  late Object? pickFailure;
+  late Object? folderFailure;
+  late List<StorageDevice> uploadDrives;
+  late List<(String, String, String?)> createdFolders;
+  late List<({List<String> names, String path, String? serial})> sentUploads;
+  late StreamController<UploadBatchResult> uploadResults;
   late StreamController<FileEvent> events;
+
+  StorageDevice drive(String name, {String serial = ''}) => StorageDevice(
+    name: name,
+    devicePath: '',
+    mountPoint: serial.isEmpty ? '/' : '/media/$serial',
+    fileSystem: '',
+    totalBytes: 0,
+    usedBytes: 0,
+    availableBytes: 0,
+    isInternal: serial.isEmpty,
+    isEnabled: true,
+    serial: serial,
+  );
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -69,22 +97,37 @@ void main() {
     mostHistory = const [];
     playlists = <MusicPlaylistSummary>[];
     status = const MusicStatus(trackCount: 2);
+    loadFailure = null;
     searchFailure = null;
+    picked = const [];
+    pickFailure = null;
+    folderFailure = null;
+    uploadDrives = [drive('Quark')];
+    createdFolders = [];
+    sentUploads = [];
+    uploadResults = StreamController<UploadBatchResult>.broadcast();
     events = StreamController<FileEvent>.broadcast();
   });
-  tearDown(() => events.close());
+  tearDown(() async {
+    await uploadResults.close();
+    await events.close();
+  });
 
   MusicController controller({String? albumKey, String? artist}) {
     final c = MusicController(
       albumKey: albumKey,
       artist: artist,
-      listTracks: ({albumKey, artist, genre}) async => [
-        for (final t in library)
-          if ((albumKey == null || t.albumKey == albumKey) &&
-              (artist == null || t.albumArtist == artist) &&
-              (genre == null || t.genre == genre))
-            t,
-      ],
+      listTracks: ({albumKey, artist, genre}) async {
+        final f = loadFailure;
+        if (f != null) throw f;
+        return [
+          for (final t in library)
+            if ((albumKey == null || t.albumKey == albumKey) &&
+                (artist == null || t.albumArtist == artist) &&
+                (genre == null || t.genre == genre))
+              t,
+        ];
+      },
       listAlbums: ({artist}) async => [
         if (artist == null || artist == 'Miles Davis')
           const MusicAlbum(
@@ -138,6 +181,28 @@ void main() {
         return [hit];
       },
       rescan: () async {},
+      pickMusic: () async {
+        final f = pickFailure;
+        if (f != null) throw f;
+        return [
+          for (final name in picked)
+            PendingUpload(relativeDir: '', name: name, build: () async => null),
+        ];
+      },
+      createFolder: (path, name, {serial}) async {
+        final f = folderFailure;
+        if (f != null) throw f;
+        createdFolders.add((path, name, serial));
+      },
+      listUploadDrives: () async => uploadDrives,
+      enqueueUploads: ({required uploads, required uploadPath, serial, note}) =>
+          sentUploads.add((
+            names: [for (final u in uploads) u.name],
+            path: uploadPath,
+            serial: serial,
+          )),
+      uploadResults: uploadResults.stream,
+      currentUsername: () => 'ada',
       events: events.stream,
       searchDelay: Duration.zero,
     );
@@ -311,29 +376,208 @@ void main() {
       // The loader spins, so this does not settle.
       await visit(tester, AppRoutes.music, settle: false);
       expect(find.text('Scanning your music'), findsOneWidget);
+      expect(find.byKey(const ValueKey('music_empty_upload')), findsNothing);
+      expect(find.byKey(const ValueKey('music_scan')), findsNothing);
+      expect(
+        tester.widget<UploadDropZone>(find.byType(UploadDropZone)).enabled,
+        isFalse,
+      );
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('an empty library offers an admin a scan', (tester) async {
+  for (final (name, size) in [
+    ('narrow', tap.narrowViewport),
+    ('wide', tap.wideViewport),
+  ]) {
+    testWidgets(
+      'an empty library offers an admin upload and outlined scan ($name)',
+      (tester) async {
+        tap.setViewport(tester, size);
+        library = const [];
+        status = const MusicStatus();
+        AppSettings.instance.isAdmin.value = true;
+        await visit(tester, AppRoutes.music);
+
+        expect(find.text('No music yet'), findsOneWidget);
+        expect(
+          find.text(
+            'Upload songs from this device. Music you put in Files shows up here '
+            'too.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget(find.byKey(const ValueKey('music_empty_upload'))),
+          isA<FilledButton>(),
+        );
+        expect(
+          tester.widget(find.byKey(const ValueKey('music_scan'))),
+          isA<OutlinedButton>(),
+        );
+        expect(
+          tester.widget<UploadDropZone>(find.byType(UploadDropZone)).enabled,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+        await tap.expectTapTargetGuidelines(tester);
+      },
+    );
+
+    testWidgets('a member gets upload music and no scan button ($name)', (
+      tester,
+    ) async {
+      tap.setViewport(tester, size);
+      library = const [];
+      status = const MusicStatus();
+      await visit(tester, AppRoutes.music);
+
+      expect(find.text('No music yet'), findsOneWidget);
+      expect(find.byKey(const ValueKey('music_empty_upload')), findsOneWidget);
+      expect(find.byKey(const ValueKey('music_scan')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tap.expectTapTargetGuidelines(tester);
+    });
+  }
+
+  testWidgets('tapping Upload music sends songs and reports skipped files', (
+    tester,
+  ) async {
     tap.setViewport(tester, tap.narrowViewport);
+    library = const [];
+    status = const MusicStatus();
+    picked = ['01 So What.flac', 'Audiobook.m4b', 'notes.txt'];
+    await visit(tester, AppRoutes.music);
+
+    await tester.tap(find.byKey(const ValueKey('music_empty_upload')));
+    await tester.pumpAndSettle();
+
+    expect(createdFolders, [('/users/ada', 'Music', null)]);
+    expect(sentUploads, hasLength(1));
+    expect(sentUploads.single.path, '/users/ada/Music');
+    expect(sentUploads.single.names, ['01 So What.flac']);
+    expect(
+      find.text(
+        'Uploading 1 song. It shows up here when it is ready. '
+        '${Errors.notMusic(2)}',
+      ),
+      findsOneWidget,
+    );
+
+    // As the uploaded track is indexed, the empty state gives way to the song.
+    library = const [_soWhat];
+    status = const MusicStatus(trackCount: 1);
+    events.add(const FileEvent(kind: 'music_library_changed', path: ''));
+    await tester.pumpAndSettle();
+    expect(find.text('No music yet'), findsNothing);
+    expect(find.text('So What'), findsOneWidget);
+  });
+
+  testWidgets('admin upload asks which drive when there are several', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.wideViewport);
     library = const [];
     status = const MusicStatus();
     AppSettings.instance.isAdmin.value = true;
+    uploadDrives = [drive('Quark'), drive('Music USB', serial: 'USB-1')];
+    picked = ['song.mp3'];
     await visit(tester, AppRoutes.music);
 
-    expect(find.text('No music yet'), findsOneWidget);
-    expect(find.byKey(const ValueKey('music_scan')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('music_empty_upload')));
+    await tester.pumpAndSettle();
+
+    expect(sentUploads, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('upload_target_1')));
+    await tester.tap(find.byKey(const ValueKey('upload_target_confirm')));
+    await tester.pumpAndSettle();
+
+    expect(createdFolders, [('', 'Music', 'USB-1')]);
+    expect(sentUploads.single.path, '/Music');
+    expect(sentUploads.single.serial, 'USB-1');
   });
 
-  testWidgets('a member gets no scan button', (tester) async {
+  testWidgets('upload errors use Errors.message without raw exception text', (
+    tester,
+  ) async {
     tap.setViewport(tester, tap.narrowViewport);
+    library = const [];
+    status = const MusicStatus();
+    picked = ['song.mp3'];
+    folderFailure = Exception('raw-internal-boom');
+    await visit(tester, AppRoutes.music);
+
+    await tester.tap(find.byKey(const ValueKey('music_empty_upload')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(Errors.message(folderFailure, 'upload your music')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('raw-internal-boom'), findsNothing);
+  });
+
+  testWidgets('dropping audio files on the empty page uploads them', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.wideViewport);
     library = const [];
     status = const MusicStatus();
     await visit(tester, AppRoutes.music);
 
-    expect(find.text('No music yet'), findsOneWidget);
-    expect(find.byKey(const ValueKey('music_scan')), findsNothing);
+    final zone = tester.widget<UploadDropZone>(find.byType(UploadDropZone));
+    expect(zone.enabled, isTrue);
+    zone.onDrop([
+      DropItemFile.fromData(Uint8List.fromList([1]), path: 'track.mp3'),
+      DropItemFile.fromData(Uint8List.fromList([2]), path: 'book.m4b'),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(createdFolders, [('/users/ada', 'Music', null)]);
+    expect(sentUploads.single.names, ['track.mp3']);
+    expect(
+      find.text(
+        'Uploading 1 song. It shows up here when it is ready. '
+        '${Errors.notMusic(1)}',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('load error wins over empty state and hides upload', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    library = const [];
+    status = const MusicStatus();
+    loadFailure = const ApiException(500, 'load music');
+    await visit(tester, AppRoutes.music);
+
+    expect(find.byKey(const ValueKey('music_empty_upload')), findsNothing);
+    expect(find.text('No music yet'), findsNothing);
+    expect(find.byKey(const ValueKey('slides_retry')), findsOneWidget);
+    expect(
+      tester.widget<UploadDropZone>(find.byType(UploadDropZone)).enabled,
+      isFalse,
+    );
+  });
+
+  testWidgets('offline Quark wins over empty state and hides upload', (
+    tester,
+  ) async {
+    tap.setViewport(tester, tap.narrowViewport);
+    library = const [];
+    status = const MusicStatus();
+    loadFailure = http.ClientException('Connection refused');
+    await visit(tester, AppRoutes.music);
+
+    expect(find.byType(QuarkDisconnectedView), findsOneWidget);
+    expect(find.byKey(const ValueKey('music_empty_upload')), findsNothing);
+    expect(find.text('No music yet'), findsNothing);
+    expect(
+      tester.widget<UploadDropZone>(find.byType(UploadDropZone)).enabled,
+      isFalse,
+    );
   });
 
   testWidgets('searches, and says when a search fails', (tester) async {

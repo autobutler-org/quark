@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/utils/quark_widget.dart';
+import 'package:quark/utils/recovery_phrase_file.dart';
 import 'package:quark/widgets/settings/change_password/change_password_field.dart';
 import 'package:quark/widgets/setup/recovery_phrase_step.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -24,6 +26,7 @@ import 'package:quark_widgets/quark_widgets.dart';
 ///   builder: (ctx) => ListenableBuilder(
 ///     listenable: controller,
 ///     builder: (ctx, _) => NewRecoveryPhraseDialog(
+///       username: AppSettings.instance.username,
 ///       isWorking: controller.isWorking,
 ///       error: controller.error,
 ///       phrase: controller.phrase,
@@ -40,9 +43,13 @@ class NewRecoveryPhraseDialog extends StatefulWidget {
     required this.onSubmit,
     required this.onCancel,
     required this.onDone,
+    this.username,
     this.isWorking = false,
     this.error,
     this.phrase,
+    this.savePhraseBytes,
+    this.isWeb = kIsWeb,
+    this.now,
     super.key,
   });
 
@@ -55,6 +62,9 @@ class NewRecoveryPhraseDialog extends StatefulWidget {
   /// Called when the user has acknowledged saving the new phrase.
   final VoidCallback onDone;
 
+  /// The signed-in username, used when naming and labeling a saved phrase file.
+  final String? username;
+
   /// Whether the rotation is in flight: the field and buttons are disabled
   /// and the submit button shows a loader.
   final bool isWorking;
@@ -64,6 +74,15 @@ class NewRecoveryPhraseDialog extends StatefulWidget {
 
   /// The new phrase, shown once, or null while the password is asked for.
   final String? phrase;
+
+  /// Optional byte saver override for tests.
+  final RecoveryPhraseByteSaver? savePhraseBytes;
+
+  /// Whether this build runs on the web; injectable for tests.
+  final bool isWeb;
+
+  /// Optional clock override for deterministic file dates in tests.
+  final DateTime Function()? now;
 
   @override
   State<NewRecoveryPhraseDialog> createState() =>
@@ -95,10 +114,14 @@ class _NewRecoveryPhraseDialogState extends State<NewRecoveryPhraseDialog> {
         scrollable: true,
         content: RecoveryPhraseStep(
           phrase: phrase,
+          username: widget.username,
           acknowledged: _acknowledged,
           onAcknowledgedChanged: (value) =>
               setState(() => _acknowledged = value ?? false),
           onContinue: widget.onDone,
+          saveBytes: widget.savePhraseBytes,
+          isWeb: widget.isWeb,
+          now: widget.now,
         ),
       );
     }

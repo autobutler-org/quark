@@ -6,8 +6,9 @@ import 'package:quark/utils/backup_run_label.dart';
 ///
 /// [restore] asks the Quark and keeps the outcome: [result] on success,
 /// [error] when the restore was refused. [summary] is the sentence the Storage
-/// tab shows for a success, including who must unlock with the password they
-/// had when the backup was taken. The page does not build that sentence itself.
+/// tab shows for a success, including who must unlock with the Quark password
+/// they had when the backup was taken. The page does not build that sentence
+/// itself.
 class RestoreVaultController extends ChangeNotifier {
   /// Builds a controller. [restoreVault] defaults to
   /// [StorageService.restoreSnapshotVault].
@@ -67,8 +68,9 @@ class RestoreVaultController extends ChangeNotifier {
 }
 
 /// The sentence for [result]: how many vaults and entries came
-/// back and from which backup, and, when [VaultRestoreResult.backupPasswordAccounts] is not empty,
-/// who unlocks with the password they had when the backup was taken.
+/// back and from which backup, and, when
+/// [VaultRestoreResult.backupPasswordAccounts] is not empty, who unlocks with
+/// the Quark password they had when the backup was taken.
 String restoreVaultSummary(VaultRestoreResult result) {
   final accounts = result.accounts == 1
       ? '1 vault'
@@ -85,6 +87,6 @@ String restoreVaultSummary(VaultRestoreResult result) {
     _ => '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}',
   };
   final verb = names.length == 1 ? 'unlocks' : 'unlock';
-  return '$summary $who $verb with the password they had when the backup '
-      'was taken.';
+  return '$summary $who $verb with the Quark password they had when the '
+      'backup was taken.';
 }

@@ -126,6 +126,51 @@ void main() {
     expect(await File(destination).readAsString(), 'hello');
   });
 
+  test('a failed byte write leaves no empty placeholder behind', () async {
+    final destination = '${dir.path}/quark-recovery-phrase-alice.txt';
+    final bytes = Uint8List.fromList('secret'.codeUnits);
+
+    await expectLater(
+      saveBytesToPickedPath(
+        bytes,
+        fileName: 'quark-recovery-phrase-alice.txt',
+        pickPath: (_) async {
+          // Matches Linux file_picker creating an empty placeholder at the
+          // chosen path before returning.
+          File(destination).writeAsStringSync('');
+          return destination;
+        },
+        writeBytes: (_, _) async {
+          throw const FileSystemException('No space left on device');
+        },
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(File(destination).existsSync(), isFalse);
+  });
+
+  test(
+    'a failed byte write does not remove an existing non-empty file',
+    () async {
+      final destination = '${dir.path}/existing.txt';
+      File(destination).writeAsStringSync('keep me');
+
+      await expectLater(
+        saveBytesToPickedPath(
+          Uint8List.fromList('new'.codeUnits),
+          fileName: 'existing.txt',
+          pickPath: (_) async => destination,
+          writeBytes: (_, _) async {
+            throw const FileSystemException('Permission denied');
+          },
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(File(destination).existsSync(), isTrue);
+      expect(File(destination).readAsStringSync(), 'keep me');
+    },
+  );
+
   // The mobile save (#3334): the photo library for pictures and videos, the
   // save dialog for the rest and for anything the library cannot take.
   group('saveToPhotoLibraryOrFiles', () {

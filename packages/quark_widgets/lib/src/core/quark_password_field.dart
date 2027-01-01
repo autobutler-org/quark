@@ -35,6 +35,7 @@ class QuarkPasswordField extends StatefulWidget {
     this.labelText,
     this.hintText,
     this.helperText,
+    this.helperMaxLines,
     this.showLockIcon = false,
     this.visibilityLabel = 'password',
     this.visibilityKey,
@@ -69,6 +70,9 @@ class QuarkPasswordField extends StatefulWidget {
 
   /// The line under the field, such as "At least 8 characters".
   final String? helperText;
+
+  /// Maximum lines for [helperText]. Null lets Flutter fall back to one line.
+  final int? helperMaxLines;
 
   /// Whether a lock glyph sits in front of the text.
   final bool showLockIcon;
@@ -150,6 +154,7 @@ class _QuarkPasswordFieldState extends State<QuarkPasswordField> {
         labelText: widget.labelText,
         hintText: widget.hintText,
         helperText: widget.helperText,
+        helperMaxLines: widget.helperMaxLines,
         prefixIcon: widget.showLockIcon
             ? const Icon(QuarkIcons.lock_outline)
             : null,

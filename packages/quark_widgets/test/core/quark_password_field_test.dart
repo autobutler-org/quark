@@ -43,6 +43,31 @@ void main() {
     expect(find.byIcon(QuarkIcons.visibility), findsOneWidget);
   });
 
+  testWidgets('wraps helper text across lines when helperMaxLines is set', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      const QuarkPasswordField(
+        key: fieldKey,
+        labelText: 'Password for this login',
+        helperText:
+            'The password for that website or app, not your Quark password.',
+        helperMaxLines: 5,
+      ),
+      size: narrowViewport,
+    );
+
+    final decorator = tester.widget<InputDecorator>(
+      find.descendant(
+        of: find.byKey(fieldKey),
+        matching: find.byType(InputDecorator),
+      ),
+    );
+    expect(decorator.decoration.helperMaxLines, 5);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('hides the text until the show button is pressed', (
     tester,
   ) async {

@@ -18,7 +18,7 @@
     <string name="autofill_back_action">Back</string>
     <string name="autofill_locked_message">Open Quark and unlock your vault to use autofill.</string>
     <string name="autofill_integrity_check_message">Open Quark to check your vault.</string>
-    <string name="autofill_biometric_changed_message">Your fingerprints or face changed, so unlock with your password once.</string>
+    <string name="autofill_biometric_changed_message">Your fingerprints or face changed, so unlock with your Quark password once.</string>
     <string name="autofill_no_match_message">No saved login for %1$s.</string>
     <string name="autofill_app_unverified_message">Quark couldn\'t verify %1$s, so it won\'t fill a login there.</string>
     <string name="autofill_checking_app_message">Checking %1$s…</string>

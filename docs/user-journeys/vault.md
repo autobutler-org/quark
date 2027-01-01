@@ -43,15 +43,15 @@ saved an entry in it (JN-VT-006).
 
 1. Navigate to `/vault`.
 2. The app shows **Set up your vault** (not the unlock form or the entry list).
-3. Enter the password you sign in to Quark with.
+3. Enter your Quark password (the password you sign in to Quark with) in **Quark password**.
 4. Optionally, enter the account's recovery phrase in **Recovery phrase (optional)**.
 5. Tap **Set up vault**.
 
 **Expected result:**
 
-- The vault opens on the empty entry list.
-- A password that is not the account's login password shows "That isn't your account password. The vault opens with
-  the password you sign in with." and sets nothing up.
+- The vault opens on the empty entry list (**No logins yet**, with an example login).
+- A password that is not the account's login password shows "That isn't your Quark password. The vault opens with
+  the password you sign in to Quark with." and sets nothing up.
 
 **Notes:**
 
@@ -64,8 +64,8 @@ saved an entry in it (JN-VT-006).
   changed." and leaves no vault behind. When valid, the key is stored wrapped under a key the phrase derives, so a
   recovery with that phrase keeps the vault (JN-VT-020).
 - A vault set up without the phrase has no phrase wrap. When unlocked, the app prompts **Add recovery phrase**
-  to confirm your password and recovery phrase and add that wrap before a recovery leaves it behind. If you lock or
-  recover before adding it, the locked vault form warns that recovery will not carry it over and offers **Start
+  to confirm your Quark password and recovery phrase and add that wrap before a recovery leaves it behind. If you lock
+  or recover before adding it, the locked vault form warns that recovery will not carry it over and offers **Start
   over**.
 
 ---
@@ -84,7 +84,7 @@ Retired by #3456: the vault lives in the main database, not on a storage device,
 
 1. Navigate to `/vault`.
 2. The app shows **Your vault is locked**.
-3. Enter the password you sign in to Quark with.
+3. Enter your Quark password (the password you sign in to Quark with) in **Quark password**.
 4. Tap **Unlock**.
 
 **Expected result:**
@@ -111,7 +111,7 @@ Retired by #3456: the vault lives in the main database, not on a storage device,
 
 **Expected result:**
 
-- "That password doesn't unlock your vault." appears under the field.
+- "That Quark password doesn't unlock your vault." appears under the field.
 - The vault stays locked.
 
 **Notes:**
@@ -148,7 +148,8 @@ Retired by #3456: the vault lives in the main database, not on a storage device,
 
 1. Navigate to `/vault`.
 2. Tap **New entry** in the top bar.
-3. Fill in: name, website, username, password, notes (at minimum the name).
+3. Fill in: **Name for this login**, **Website**, **Username or email for this login**, **Password for this login**,
+   **Two-factor secret**, and **Notes** (at minimum **Name for this login**).
 4. Tap **Save**.
 
 **Expected result:**
@@ -170,7 +171,8 @@ Retired by #3456: the vault lives in the main database, not on a storage device,
 
 - The entry's details open, showing its fields.
 - The password is masked until revealed.
-- Username, password and website each have a copy button, which copies the value to the clipboard.
+- **Username or email**, **Password** and **Website** each have a copy button, which copies the value to the
+  clipboard.
 
 ---
 
@@ -390,15 +392,15 @@ account here of the same username, letter for letter. The caller is an admin.
 1. The admin opens Storage and taps **Restore vaults** on the backup drive.
 2. The dialog says each vault goes to the account with exactly the same username (`Carol` is not `carol`), that every
    vault in the backup must have its account here first or nothing is restored, and that after a move to new hardware
-   each person unlocks their vault with the password they had when the backup was taken. It names the backup it
+   each person unlocks their vault with the Quark password they had when the backup was taken. It names the backup it
    reads, "From the backup of Nov 2, 09.00.", the newest on the drive; on a drive with more than one, the admin can
    pick another from the **Backup** menu.
 3. The admin enters their login password and confirms.
 4. The snack bar reports how many vaults and entries were restored and from which backup, and names anyone who must
-   unlock with the password they had when the backup was taken.
-5. Each of those accounts opens `/vault`, enters the password they had when the backup was taken and the password
-   they sign in with now. The vault then opens with the sign-in password. The prompt says to use only a password
-   they chose themselves, and to use **Start over** rather than type one someone else gave them.
+   unlock with the Quark password they had when the backup was taken.
+5. Each of those accounts opens `/vault`, enters **Quark password from the backup** and **Current Quark password**.
+   The vault then opens with the current Quark password. The prompt says to use only a password they chose themselves,
+   and to use **Start over** rather than type one someone else gave them.
 
 **Expected:** Every backed-up vault comes back under its account, its items as they were. The answer counts the
 accounts and items and names, in `backupPasswordAccounts`, every account whose vault opens with its backup-time
@@ -433,7 +435,7 @@ restored.
 **Expected result:**
 
 - Step 3 unlocks the vault, and every entry is still there.
-- Step 4 shows "That password doesn't unlock your vault."
+- Step 4 shows "That Quark password doesn't unlock your vault."
 
 **Notes:**
 
@@ -455,7 +457,7 @@ a recovery that could not carry it over.
 
 1. Navigate to `/vault`.
 2. Tap **Start over** under the unlock form.
-3. Read the confirmation, then tap **Delete vault**.
+3. Read the confirmation, enter **Quark password**, then tap **Delete vault**.
 
 **Expected result:**
 
@@ -537,7 +539,7 @@ Android 10 or newer with a face or fingerprint lock set up. The account has a va
    **Turn on** (or tap **More** / **Export** in the top bar and tap **Turn on face or fingerprint unlock**).
 3. Confirm with your face or fingerprint when your phone asks.
 4. Tap **Lock vault** in the top bar (JN-VT-005), then open **Vault** again.
-5. Confirm with your face or fingerprint (or tap **Use password instead** to type your Quark password).
+5. Confirm with your face or fingerprint (or tap **Use Quark password instead** to type your Quark password).
 6. To turn it off later, open the unlocked vault, tap **More** / **Export** in the top bar, and tap **Turn off face
    or fingerprint unlock**.
 
@@ -545,7 +547,7 @@ Android 10 or newer with a face or fingerprint lock set up. The account has a va
 
 - After step 3, a message says "Face or fingerprint unlock turned on for this device."
 - After step 4, the locked vault shows "Use your face or fingerprint to open your vault on this device." with
-  **Unlock** and **Use password instead**.
+  **Unlock** and **Use Quark password instead**.
 - After step 5, your saved logins appear without typing your Quark password.
 - After step 6, a message says "Face or fingerprint unlock turned off on this device." The next time the vault locks,
   it asks for your Quark password again, and mobile password autofill stops until you turn it back on.
@@ -556,8 +558,8 @@ Android 10 or newer with a face or fingerprint lock set up. The account has a va
   your Quark password.
 - Your phone's passcode is never accepted as a shortcut here — only your face or fingerprint.
 - If you add or remove a face or fingerprint in your phone's settings, Quark clears the saved unlock and says "Your
-  fingerprints or face changed, so unlock with your password once." If you replace your vault from another device
-  (JN-VT-021), Quark says "Your vault changed on another device, so unlock with your password once."
+  fingerprints or face changed, so unlock with your Quark password once." If you replace your vault from another
+  device (JN-VT-021), Quark says "Your vault changed on another device, so unlock with your Quark password once."
 - Changing your Quark login password (JN-VT-020) keeps face or fingerprint unlock working.
 - Hardware biometric unlock has been tested via automated unit and widget tests, and still needs hands-on
   verification on physical iOS and Android devices before release.
@@ -766,8 +768,8 @@ your account has a vault (JN-VT-001). Your phone can reach your Quark server.
 **Expected result:**
 
 - In step 1, Quark fills nothing and explains the next step in plain words (such as "Open Quark and unlock your vault
-  to use autofill.", "Open Quark, unlock your vault with your password, and turn on Face ID unlock.", or "Your
-  fingerprints or face changed, so unlock with your password once."), with an **Open Quark** button.
+  to use autofill.", "Open Quark, unlock your vault with your Quark password, and turn on Face ID unlock.", or "Your
+  fingerprints or face changed, so unlock with your Quark password once."), with an **Open Quark** button.
 - In step 2, Quark fills nothing automatically and shows "No saved login for &lt;site&gt;." You can still search your
   other saved logins or tap **Open Quark** to add one.
 - In step 3, canceling the face or fingerprint check fills nothing and shows no alarming error.
@@ -777,7 +779,8 @@ your account has a vault (JN-VT-001). Your phone can reach your Quark server.
 - If your phone has not connected to your Quark server for more than 7 days, the bottom of the autofill list shows
   "Last updated &lt;date&gt;. Open Quark to refresh."
 - On iOS, if the operating system does not allow the autofill sheet to open Quark directly, Quark replaces the button
-  with a plain instruction: "Switch to the Quark app on your Home Screen and unlock your vault with your password."
+  with a plain instruction: "Switch to the Quark app on your Home Screen and unlock your vault with your Quark
+  password."
 
 ---
 

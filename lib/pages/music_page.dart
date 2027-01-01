@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/music_controller.dart';
@@ -9,13 +11,19 @@ import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/music_album.dart';
 import 'package:quark/models/music_queue_models.dart';
 import 'package:quark/models/music_track.dart';
+import 'package:quark/models/upload_conflict.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
+import 'package:quark/services/upload_manager.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/file_page_navigation.dart';
+import 'package:quark/utils/upload_tree_utils.dart';
+import 'package:quark/widgets/device_upload_picker.dart';
+import 'package:quark/widgets/file_browser/upload_conflict_prompt.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/add_to_playlist_dialog.dart';
 import 'package:quark/widgets/music/music_keyboard_shortcuts.dart';
@@ -25,6 +33,7 @@ import 'package:quark/widgets/music/playlist_io_actions.dart';
 import 'package:quark/widgets/music/playlist_io_export_dialog_host.dart';
 import 'package:quark/widgets/music/playlist_name_dialog.dart';
 import 'package:quark/widgets/music/smart_playlist_editor_dialog.dart';
+import 'package:quark/widgets/upload_drop_zone.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -75,6 +84,7 @@ class _MusicPageState extends State<MusicPage>
   late final MusicController _controller =
       widget.controller ?? MusicController();
   final _search = TextEditingController();
+  late final StreamSubscription<String> _uploadReports;
 
   @override
   void initState() {
@@ -86,10 +96,32 @@ class _MusicPageState extends State<MusicPage>
         _controller.search(_search.text);
       }
     });
+    _uploadReports = _controller.uploadReports.listen((report) {
+      if (mounted) showMessage(context, report);
+    });
+    // Uploading a song whose name the Music folder already has asks, as Books
+    // and Files do; the queue outlives the page, so whichever is open answers.
+    UploadManager.instance.conflictResolver = _askAboutNameClash;
+  }
+
+  Future<UploadConflictAnswer> _askAboutNameClash(
+    String fileName, {
+    required bool offerApplyToAll,
+  }) async {
+    if (!mounted) return const UploadConflictAnswer(choice: null);
+    return showUploadConflictDialog(
+      context,
+      fileName,
+      offerApplyToAll: offerApplyToAll,
+    );
   }
 
   @override
   void dispose() {
+    if (UploadManager.instance.conflictResolver == _askAboutNameClash) {
+      UploadManager.instance.conflictResolver = null;
+    }
+    unawaited(_uploadReports.cancel());
     _search.dispose();
     if (widget.controller == null) _controller.dispose();
     super.dispose();
@@ -149,6 +181,70 @@ class _MusicPageState extends State<MusicPage>
   void _filterGenre(String genre) {
     _controller.filterGenre(genre);
     _selectTab(MusicTab.songs);
+  }
+
+  Future<void> _pickMusic() async {
+    final List<PendingUpload> files;
+    try {
+      files = await _controller.pickMusic();
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'upload your music'));
+      }
+      return;
+    }
+    await _uploadMusic(files);
+  }
+
+  Future<void> _dropMusic(List<DropItem> items) async {
+    final List<PendingUpload> files;
+    try {
+      files = _controller.filesFromDrop(items);
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'read the dropped files'));
+      }
+      return;
+    }
+    await _uploadMusic(files);
+  }
+
+  /// Uploads the audio files among [files] and says what happened: how many
+  /// are on their way, and how many were skipped.
+  Future<void> _uploadMusic(List<PendingUpload> files) async {
+    if (files.isEmpty || !mounted) return;
+    final UploadMusicOutcome? outcome;
+    try {
+      outcome = await _controller.uploadMusic(
+        files,
+        chooseDrive: (targets, initial, notice) async => mounted
+            ? showDeviceUploadPicker(
+                context,
+                targets,
+                initial: initial,
+                notice: notice,
+              )
+            : null,
+      );
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, Errors.message(e, 'upload your music'));
+      }
+      return;
+    }
+    if (outcome == null || !mounted) return;
+    final (:uploaded, :refused) = outcome;
+    showMessage(
+      context,
+      [
+        if (uploaded > 0)
+          uploaded == 1
+              ? 'Uploading 1 song. It shows up here when it is ready.'
+              : 'Uploading $uploaded songs. They show up here as they are '
+                    'ready.',
+        if (refused > 0) Errors.notMusic(refused),
+      ].join(' '),
+    );
   }
 
   Future<void> _scan() async {
@@ -383,49 +479,69 @@ class _MusicPageState extends State<MusicPage>
         // A phone's bar has no refresh button, so the lists pull to refresh
         // (#4150). They sit in a tab view, one scrollable deeper than the
         // indicator listens by default.
-        body: RefreshIndicator(
-          onRefresh: manualRefresh,
-          notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
-          child: ListenableBuilder(
-            listenable: _controller,
-            builder: (context, _) => MusicLibraryBody(
-              controller: _controller,
-              loading: isInitialLoad && _controller.status == null,
-              tab: widget.tab,
-              searchController: _search,
-              onTabSelected: _selectTab,
-              onRetry: manualRefresh,
-              onTrackTap: _play,
-              onEditTrackInfo: _editTrackInfo,
-              onHistoryTrackTap: (track, queue) => _play(
-                track,
-                queue: queue,
-                source: const MusicQueueSource(
-                  kind: MusicQueueContextKind.history,
-                  title: 'Recently played',
+        body: ListenableBuilder(
+          listenable: _controller,
+          builder: (context, _) {
+            final status = _controller.status;
+            final loading = isInitialLoad && status == null;
+            final isEmptyReady =
+                !loading &&
+                _controller.error == null &&
+                _controller.query.isEmpty &&
+                status != null &&
+                status.trackCount == 0 &&
+                !status.isScanning &&
+                _controller.playlists.isEmpty &&
+                widget.tab != MusicTab.playlists;
+            return UploadDropZone(
+              enabled: isEmptyReady,
+              onDrop: _dropMusic,
+              child: RefreshIndicator(
+                onRefresh: manualRefresh,
+                notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
+                child: MusicLibraryBody(
+                  controller: _controller,
+                  loading: loading,
+                  tab: widget.tab,
+                  searchController: _search,
+                  onTabSelected: _selectTab,
+                  onRetry: manualRefresh,
+                  onTrackTap: _play,
+                  onEditTrackInfo: _editTrackInfo,
+                  onHistoryTrackTap: (track, queue) => _play(
+                    track,
+                    queue: queue,
+                    source: const MusicQueueSource(
+                      kind: MusicQueueContextKind.history,
+                      title: 'Recently played',
+                    ),
+                  ),
+                  onAlbumTap: (key) => context.go(AppRoutes.musicAlbum(key)),
+                  onEditAlbumInfo: _editAlbumInfo,
+                  onArtistTap: (name) =>
+                      context.go(AppRoutes.musicArtist(name)),
+                  onGenreTap: _filterGenre,
+                  onClearGenre: () => _controller.filterGenre(null),
+                  onPlaylistTap: _openPlaylist,
+                  onCreatePlaylist: _createPlaylist,
+                  onCreateSmartPlaylist: _createSmartPlaylist,
+                  onEditSmartPlaylist: _editSmartPlaylist,
+                  onImportPlaylist: _importPlaylist,
+                  onExportPlaylist: _exportPlaylist,
+                  onRenamePlaylist: _renamePlaylist,
+                  onDeletePlaylist: _deletePlaylist,
+                  onAddTrackToPlaylist: _addTrackToPlaylist,
+                  onAddAlbumToPlaylist: _addAlbumToPlaylist,
+                  onComposerTap: (name) =>
+                      context.go(AppRoutes.musicComposer(name)),
+                  onWorkTap: (workKey) =>
+                      context.go(AppRoutes.musicWork(workKey)),
+                  onUpload: _pickMusic,
+                  onScan: AppSettings.instance.isAdmin.value ? _scan : null,
                 ),
               ),
-              onAlbumTap: (key) => context.go(AppRoutes.musicAlbum(key)),
-              onEditAlbumInfo: _editAlbumInfo,
-              onArtistTap: (name) => context.go(AppRoutes.musicArtist(name)),
-              onGenreTap: _filterGenre,
-              onClearGenre: () => _controller.filterGenre(null),
-              onPlaylistTap: _openPlaylist,
-              onCreatePlaylist: _createPlaylist,
-              onCreateSmartPlaylist: _createSmartPlaylist,
-              onEditSmartPlaylist: _editSmartPlaylist,
-              onImportPlaylist: _importPlaylist,
-              onExportPlaylist: _exportPlaylist,
-              onRenamePlaylist: _renamePlaylist,
-              onDeletePlaylist: _deletePlaylist,
-              onAddTrackToPlaylist: _addTrackToPlaylist,
-              onAddAlbumToPlaylist: _addAlbumToPlaylist,
-              onComposerTap: (name) =>
-                  context.go(AppRoutes.musicComposer(name)),
-              onWorkTap: (workKey) => context.go(AppRoutes.musicWork(workKey)),
-              onScan: AppSettings.instance.isAdmin.value ? _scan : null,
-            ),
-          ),
+            );
+          },
         ),
       ),
     );

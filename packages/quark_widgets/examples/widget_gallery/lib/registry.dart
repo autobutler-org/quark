@@ -8654,6 +8654,12 @@ final List<GalleryEntry> registry = [
         children: [
           Expanded(
             child: MusicLibraryEmptyState(
+              onUpload: () => log('MusicLibraryEmptyState.onUpload'),
+            ),
+          ),
+          Expanded(
+            child: MusicLibraryEmptyState(
+              onUpload: () => log('MusicLibraryEmptyState.onUpload(admin)'),
               onScan: () => log('MusicLibraryEmptyState.onScan'),
             ),
           ),
@@ -13159,9 +13165,12 @@ final List<GalleryEntry> registry = [
     name: 'InvitationOnboardingView',
     group: 'Users',
     build: (context, log) => InvitationOnboardingView(
-      step: InvitationOnboardingStep.photoBackup,
+      step: InvitationOnboardingStep.recoveryPhrase,
       username: 'grandma',
       quarkName: 'kitchen',
+      recoveryPhrase:
+          'apple-banana-cedar-delta-ember-forest-garden-harbor-'
+          'island-jasmine-kettle-lemon-meadow-nectar-olive-pebble',
       remoteAccessReady: true,
       onSubmitCode: (code) =>
           log('InvitationOnboardingView.onSubmitCode($code)'),
@@ -13170,6 +13179,8 @@ final List<GalleryEntry> registry = [
           log('InvitationOnboardingView.onAcknowledgedChanged($v)'),
       onContinueFromPhrase: () =>
           log('InvitationOnboardingView.onContinueFromPhrase'),
+      onCopyPhrase: () => log('InvitationOnboardingView.onCopyPhrase'),
+      onSavePhrase: () => log('InvitationOnboardingView.onSavePhrase'),
       onEnableBackup: () => log('InvitationOnboardingView.onEnableBackup'),
       onSkipBackup: () => log('InvitationOnboardingView.onSkipBackup'),
       onOpenPhotos: () => log('InvitationOnboardingView.onOpenPhotos'),
@@ -14492,9 +14503,10 @@ final List<GalleryEntry> registry = [
       height: 560,
       child: VaultPasswordForm(
         title: 'Your vault is locked',
-        message: 'Enter the password you sign in to Quark with.',
+        message:
+            'Enter your Quark password, the one you sign in to Quark with.',
         submitLabel: 'Unlock',
-        error: "That password doesn't unlock your vault.",
+        error: "That Quark password doesn't unlock your vault.",
         secondaryLabel: 'Start over',
         onSecondary: () => log('VaultPasswordForm.onSecondary'),
         onSubmit: (password, _, [_ = '']) =>

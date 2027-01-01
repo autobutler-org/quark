@@ -7,10 +7,11 @@ import '../models/vault_entry_item.dart';
 import '../theme/quark_tokens.dart';
 import 'vault_entry_details/vault_passkey_section.dart';
 
-/// A saved login, read-only: username, password (masked until revealed),
-/// site, folder, whether it has a two-factor seed, notes, and a read-only
-/// passkey section when [VaultEntryDraft.passkey] is present (#3206). Empty
-/// fields other than a password entry's username and password are left out.
+/// A saved login, read-only: username or email, password (masked until
+/// revealed), site, folder, whether it has a two-factor seed, notes, and a
+/// read-only passkey section when [VaultEntryDraft.passkey] is present (#3206).
+/// Empty fields other than a password entry's username and password are left
+/// out.
 ///
 /// Copying goes out through [onCopy], since the package has no clipboard,
 /// and revealing the password is the caller's [showPassword].
@@ -73,7 +74,7 @@ class VaultEntryDetails extends StatelessWidget {
           if (entry.username.isNotEmpty || passkey == null)
             QuarkDetailRow(
               selectable: true,
-              label: 'Username',
+              label: 'Username or email',
               value: entry.username,
               actions: [copy('username', 'Username', entry.username)],
             ),

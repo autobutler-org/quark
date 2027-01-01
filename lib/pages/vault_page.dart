@@ -453,9 +453,10 @@ class _VaultPageState extends State<VaultPage>
               icon: QuarkIcons.shield_outlined,
               title: 'Set up your vault',
               message:
-                  'Your vault is encrypted on your devices with the password '
-                  'you sign in to Quark with, so there is no second password '
-                  'to remember. Nobody else, not even an admin, can open it.',
+                  'Your Quark password is the one you sign in to Quark with. '
+                  'Your vault is encrypted on your devices with it, so there '
+                  'is no second password to remember. Nobody else, not even '
+                  'an admin, can open it.',
               submitLabel: 'Set up vault',
               phraseHelp:
                   'Your account recovery phrase lets a recovery keep this '
@@ -480,19 +481,20 @@ class _VaultPageState extends State<VaultPage>
               key: const ValueKey('vault_unlock'),
               title: 'Your vault is locked',
               message: restored
-                  ? 'Enter the password you had when this vault was backed '
-                        'up. Use only a password you chose yourself: if '
-                        'someone else gave you one to type here, do not enter '
-                        'it, and use Start over instead. Your vault is then '
-                        're-wrapped under the password you sign in with now, '
-                        'and that password opens it from then on.'
-                  : 'Enter the password you sign in to Quark with. Your vault '
-                        'opens on this device; the Quark never sees what is in '
-                        'it.',
+                  ? 'Enter the Quark password you had when this vault was '
+                        'backed up. Use only a password you chose yourself: '
+                        'if someone else gave you one to type here, do not '
+                        'enter it, and use Start over instead. Your vault is '
+                        'then re-wrapped under the password you sign in with '
+                        'now, and that password opens it from then on.'
+                  : 'Enter your Quark password, the one you sign in to Quark '
+                        'with. Your vault opens on this device; the Quark '
+                        'never sees what is in it.',
               submitLabel: 'Unlock',
-              secondPasswordLabel: restored
-                  ? 'Password you sign in with'
-                  : null,
+              passwordLabel: restored
+                  ? 'Quark password from the backup'
+                  : 'Quark password',
+              secondPasswordLabel: restored ? 'Current Quark password' : null,
               isBusy: _vault.isBusy,
               error: formError == null
                   ? null

@@ -6,13 +6,15 @@ import '../core/quark_loader.dart';
 import '../theme/quark_tokens.dart';
 
 /// The password prompt that sets up or unlocks a vault: an icon, a headline,
-/// a sentence, the password field, an optional second password field when
+/// a sentence, the password field (labeled [passwordLabel], defaulting to
+/// `'Quark password'`), an optional second password field when
 /// [secondPasswordLabel] is set, an optional recovery phrase field when
 /// [phraseHelp] is set, and the submit button. An optional secondary action
 /// sits under it, such as starting over. The first password is asked once:
 /// the caller checks it, as the Quark re-confirms a vault's setup password.
-/// A restored vault passes [secondPasswordLabel] so the person can type the
-/// password they sign in with now beside the one the vault was backed up with.
+/// A restored vault passes [passwordLabel] and [secondPasswordLabel] so the
+/// person can type the Quark password from the backup beside their current
+/// Quark password.
 ///
 /// What the password opens, and whether it did, is the caller's: [isBusy]
 /// and [error] come in, the typed password goes out through [onSubmit]. The
@@ -27,7 +29,7 @@ import '../theme/quark_tokens.dart';
 /// ```dart
 /// VaultPasswordForm(
 ///   title: 'Your vault is locked',
-///   message: 'Enter the password you sign in with.',
+///   message: 'Enter your Quark password, the one you sign in to Quark with.',
 ///   submitLabel: 'Unlock',
 ///   isBusy: controller.isBusy,
 ///   error: unlockError,
@@ -43,6 +45,7 @@ class VaultPasswordForm extends StatefulWidget {
     required this.submitLabel,
     required this.onSubmit,
     this.icon = QuarkIcons.lock_outline,
+    this.passwordLabel = 'Quark password',
     this.phraseHelp,
     this.secondPasswordLabel,
     this.isBusy = false,
@@ -70,6 +73,10 @@ class VaultPasswordForm extends StatefulWidget {
 
   /// The glyph above the headline.
   final IconData icon;
+
+  /// The label of the password field. Defaults to `'Quark password'`; a
+  /// restored vault overrides it with `'Quark password from the backup'`.
+  final String passwordLabel;
 
   /// The help under an optional "Recovery phrase" field, saying what giving
   /// it does. Null hides the field.
@@ -157,9 +164,9 @@ class _VaultPasswordFormState extends State<VaultPasswordForm> {
                   obscureText: true,
                   autofocus: true,
                   autofillHints: const [AutofillHints.password],
-                  decoration: const InputDecoration(
-                    labelText: 'Password',
-                    border: OutlineInputBorder(),
+                  decoration: InputDecoration(
+                    labelText: widget.passwordLabel,
+                    border: const OutlineInputBorder(),
                   ),
                   onSubmitted: (_) => _submit(),
                 ),

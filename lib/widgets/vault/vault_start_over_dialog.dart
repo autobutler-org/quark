@@ -75,8 +75,8 @@ class _VaultStartOverDialogState extends State<VaultStartOverDialog> {
         children: [
           const Text(
             'Every saved login is deleted, on every device, and nobody can '
-            'get them back. Do this only if your password no longer opens '
-            'the vault, then set up a new one.',
+            'get them back. Do this only if your Quark password no longer '
+            'opens the vault, then set up a new one.',
           ),
           const SizedBox(height: 16),
           const Text('Enter the password you sign in to Quark with.'),

@@ -7,7 +7,7 @@ import '../theme/quark_tokens.dart';
 /// The biometric unlock screen shown when a locked vault has a cached key
 /// protected by biometrics on this device (#3595): an icon, a headline, a
 /// short sentence in plain words, the primary unlock button, and a button to
-/// switch to the password prompt instead.
+/// switch to the Quark password prompt instead.
 ///
 /// Domain state and platform checks stay in the caller: [isBusy] and [error]
 /// come in, and button taps call back out through [onUnlock] and
@@ -33,7 +33,7 @@ class VaultBiometricPrompt extends StatelessWidget {
     this.message =
         'Use your face or fingerprint to open your vault on this device.',
     this.unlockLabel = 'Unlock',
-    this.usePasswordLabel = 'Use password instead',
+    this.usePasswordLabel = 'Use Quark password instead',
     this.isBusy = false,
     this.error,
     super.key,

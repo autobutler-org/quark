@@ -44,7 +44,7 @@ void main() {
     expect(
       controller.summary,
       'Restored 2 vaults and 5 entries. alice and bob unlock with the '
-      'password they had when the backup was taken.',
+      'Quark password they had when the backup was taken.',
     );
 
     final one = RestoreVaultController(
@@ -63,8 +63,8 @@ void main() {
     await one.restore(deviceSerial: 'USB2', password: 'secret');
     expect(
       one.summary,
-      'Restored 1 vault and 1 entry. alice unlocks with the password they '
-      'had when the backup was taken.',
+      'Restored 1 vault and 1 entry. alice unlocks with the Quark password '
+      'they had when the backup was taken.',
     );
   });
 

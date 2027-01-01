@@ -143,16 +143,25 @@ keyed `music_artist_<name>`.
 **Steps:**
 
 1. Navigate to `/music`.
+2. When the library is empty and not scanning, tap **Upload music** (or, on the web, drop audio files onto the
+   page) and pick one or more songs.
 
 **Expected result:**
 
-- While a scan is under way the page reads "Scanning your music"; otherwise "No music yet", with "Add audio files
-  to your Quark, then scan the library." under it.
-- An admin also gets a **Scan music** button, which queues a scan (JN-MU-008) and shows the scanning state.
+- While a scan is under way the page reads "Scanning your music" with no upload or scan buttons; otherwise "No music
+  yet", with "Upload songs from this device. Music you put in Files shows up here too." under it.
+- Every account gets a primary **Upload music** button. Tapping it opens the file picker filtered to supported audio
+  formats (MP3, FLAC, M4A, AAC, OGG, OPUS, WAV, WMA; `.m4b` audiobooks belong to Books). Non-audio files picked or
+  dropped are skipped and the page reports how many were left out.
+- Uploads go to a `Music` folder through the Files upload queue (at the top of a chosen drive for an admin, or in
+  `users/<username>/Music` on built-in storage for a member; name clashes ask as in Files). As songs land and are
+  indexed, the page leaves the empty state and lists them without a refresh (JN-MU-009).
+- An admin also gets a secondary **Scan music** button beside **Upload music**, which queues a scan (JN-MU-008) and
+  shows the scanning state. A member does not see **Scan music**.
 - When the scan finishes and finds music, the page lists it without a refresh (JN-MU-009).
 
 **Notes:** `GET /api/v1/music/status`: `trackCount` 0 is the empty state, and a `scanJobId` means scanning. The
-button is keyed `music_scan`.
+buttons are keyed `music_empty_upload` and `music_scan`.
 
 ---
 
