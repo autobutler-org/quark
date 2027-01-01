@@ -214,32 +214,86 @@ void main() {
   });
 
   for (final state in QuarkUpdateState.values) {
-    testBothViewports('renders ${state.name} cleanly', (tester, size) async {
-      await pumpAt(
-        tester,
-        SingleChildScrollView(
-          child: QuarkUpdatesStatusCard(
-            state: state,
-            headline: 'Status ${state.name}',
-            message: 'Plain-language status description for ${state.name}.',
-            installedVersion: 'v0.42.0',
-            availableVersion: state == QuarkUpdateState.updateReady
-                ? 'v0.43.0'
-                : null,
-            canCheckNow: state != QuarkUpdateState.installing,
-            canRestartDevice: state == QuarkUpdateState.updateReady,
-            onRestartDevice: () {},
-            canDefer:
-                state == QuarkUpdateState.installing ||
-                state == QuarkUpdateState.deferred,
-            onCheckNow: () {},
-            onDefer: () {},
+    testBothViewports(
+      'renders ${state.name} as a plain status line without background or border',
+      (tester, size) async {
+        await pumpAt(
+          tester,
+          SingleChildScrollView(
+            child: QuarkUpdatesStatusCard(
+              state: state,
+              headline: 'Status ${state.name}',
+              message: 'Plain-language status description for ${state.name}.',
+              installedVersion: 'v0.42.0',
+              availableVersion: state == QuarkUpdateState.updateReady
+                  ? 'v0.43.0'
+                  : null,
+              canCheckNow: state != QuarkUpdateState.installing,
+              canRestartDevice: state == QuarkUpdateState.updateReady,
+              onRestartDevice: () {},
+              canDefer:
+                  state == QuarkUpdateState.installing ||
+                  state == QuarkUpdateState.deferred,
+              onCheckNow: () {},
+              onDefer: () {},
+            ),
           ),
-        ),
-        size: size,
-      );
-      expect(tester.takeException(), isNull);
-    });
+          size: size,
+        );
+
+        final badge = find.byKey(const ValueKey('updates_status_badge'));
+        expect(badge, findsOneWidget);
+        for (final type in [
+          DecoratedBox,
+          ColoredBox,
+          Container,
+          Material,
+          Padding,
+        ]) {
+          expect(
+            find.descendant(
+              of: badge,
+              matching: find.byType(type),
+              matchRoot: true,
+            ),
+            findsNothing,
+          );
+        }
+
+        const tokens = QuarkTokens.dark;
+        if (state == QuarkUpdateState.installing) {
+          expect(
+            find.descendant(of: badge, matching: find.byType(QuarkLoader)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: badge, matching: find.byType(Icon)),
+            findsNothing,
+          );
+        } else {
+          expect(
+            find.descendant(of: badge, matching: find.byType(QuarkLoader)),
+            findsNothing,
+          );
+          final icon = tester.widget<Icon>(
+            find.descendant(of: badge, matching: find.byType(Icon)),
+          );
+          final expectedColor = switch (state) {
+            QuarkUpdateState.upToDate => tokens.success,
+            QuarkUpdateState.updateReady ||
+            QuarkUpdateState.installing => tokens.primary,
+            QuarkUpdateState.deferred ||
+            QuarkUpdateState.rolledBack => tokens.warning,
+            QuarkUpdateState.failed => tokens.error,
+            QuarkUpdateState.idle ||
+            QuarkUpdateState.unavailable => tokens.secondaryForeground,
+          };
+          expect(icon.color, expectedColor);
+        }
+
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testBothViewports('honors reduced motion while installing', (
@@ -285,36 +339,47 @@ void main() {
     ('dark', Brightness.dark, QuarkTokens.dark),
     ('light', Brightness.light, QuarkTokens.light),
   ]) {
-    testWidgets('$label: badge and error colors come from tokens', (
-      tester,
-    ) async {
-      await pumpAt(
-        tester,
-        const SingleChildScrollView(
-          child: QuarkUpdatesStatusCard(
-            state: QuarkUpdateState.upToDate,
-            headline: 'Up to date',
-            message: 'Quark is up to date.',
-            installedVersion: 'v0.42.0',
-            error: "Couldn't check for updates.",
+    testWidgets(
+      '$label: status icon, headline, and error colors come from tokens',
+      (tester) async {
+        await pumpAt(
+          tester,
+          const SingleChildScrollView(
+            child: QuarkUpdatesStatusCard(
+              state: QuarkUpdateState.upToDate,
+              headline: 'Up to date',
+              message: 'Quark is up to date.',
+              installedVersion: 'v0.42.0',
+              error: "Couldn't check for updates.",
+            ),
           ),
-        ),
-        brightness: brightness,
-      );
+          brightness: brightness,
+        );
 
-      final badge = tester.widget<DecoratedBox>(
-        find.byKey(const ValueKey('updates_status_badge')),
-      );
-      expect(
-        (badge.decoration as BoxDecoration).color,
-        tokens.success.withValues(alpha: 0.14),
-      );
-      final errorText = tester.widget<Text>(
-        find.byKey(const ValueKey('updates_status_error')),
-      );
-      expect(errorText.style?.color, tokens.error);
-      expect(tester.takeException(), isNull);
-    });
+        final badge = find.byKey(const ValueKey('updates_status_badge'));
+        expect(
+          find.descendant(
+            of: badge,
+            matching: find.byType(DecoratedBox),
+            matchRoot: true,
+          ),
+          findsNothing,
+        );
+        final icon = tester.widget<Icon>(
+          find.descendant(of: badge, matching: find.byType(Icon)),
+        );
+        expect(icon.color, tokens.success);
+        final headline = tester.widget<Text>(
+          find.descendant(of: badge, matching: find.text('Up to date')),
+        );
+        expect(headline.style?.color, tokens.cardForeground);
+        final errorText = tester.widget<Text>(
+          find.byKey(const ValueKey('updates_status_error')),
+        );
+        expect(errorText.style?.color, tokens.error);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testBothViewports('survives long copy without overflow', (
