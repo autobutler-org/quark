@@ -36,6 +36,9 @@ void main() {
     expect(find.byKey(const ValueKey('music_compact_play')), findsOneWidget);
     expect(find.byKey(const ValueKey('music_queue_previous')), findsOneWidget);
     expect(find.byKey(const ValueKey('music_queue_next')), findsOneWidget);
+    expect(find.byTooltip('Pause (Space)'), findsOneWidget);
+    expect(find.byTooltip('Previous (Shift+←)'), findsOneWidget);
+    expect(find.byTooltip('Next (Shift+→)'), findsOneWidget);
     await expectTapTargetGuidelines(tester);
     expect(tester.takeException(), isNull);
   });

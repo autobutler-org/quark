@@ -65,8 +65,8 @@ void main() {
     await tapKey(tester, 'music_audiobook_bookmarks');
 
     expect(calls, ['back', 'forward', 'add', 'list']);
-    expect(find.byTooltip('Back 15 seconds'), findsOneWidget);
-    expect(find.byTooltip('Forward 30 seconds'), findsOneWidget);
+    expect(find.byTooltip('Back 15 seconds (←)'), findsOneWidget);
+    expect(find.byTooltip('Forward 30 seconds (→)'), findsOneWidget);
   });
 
   testWidgets('the sleep menu offers each length and the chapter end', (

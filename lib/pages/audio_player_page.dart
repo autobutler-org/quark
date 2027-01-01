@@ -28,6 +28,8 @@ import 'package:quark/widgets/audio_player/audio_controls.dart';
 import 'package:quark/widgets/audio_player/audio_lyrics_panel.dart';
 import 'package:quark/widgets/audio_player/audio_trim_panel.dart';
 import 'package:quark/widgets/audio_player/error_view.dart';
+import 'package:quark/widgets/music/music_keyboard_shortcuts.dart';
+import 'package:quark/widgets/music/music_shortcuts_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -453,165 +455,175 @@ class _AudioPlayerPageState extends State<AudioPlayerPage> {
     final hasChapters = chapters != null && chapters.chapters.isNotEmpty;
     final book = _audiobook;
     final isFolderBook = _isFolderAudiobook;
-    return FileViewerChrome(
-      name: book != null && book.title.isNotEmpty
-          ? book.title
-          : _moved && track != null
-          ? track.title
-          : widget.name,
-      onClose: widget.onClose,
-      hasDownloadAction: !isFolderBook,
-      actions: [
-        if (_edit.trim.isBusy)
-          TrimProgress(
-            progress: _edit.trim.progress,
-            onCancel: _edit.trim.isCanceling ? null : _cancelTrim,
-          )
-        else if (_edit.trimming) ...[
-          QuarkBarChip(
-            key: const ValueKey('audio_player_trim_save'),
-            icon: QuarkIcons.check,
-            label: 'Save Clip',
-            tooltip: 'Save Clip',
-            onPressed: _saveTrim,
-          ),
-          QuarkBarChip(
-            key: const ValueKey('audio_player_trim_cancel'),
-            icon: QuarkIcons.close,
-            label: 'Cancel',
-            tooltip: 'Cancel',
-            onPressed: _edit.stopTrimming,
-          ),
-        ] else if (!isFolderBook && track != null && track.relPath.isNotEmpty)
-          QuarkBarMenuButton(
-            buttonKey: const ValueKey('audio_player_more'),
-            icon: QuarkIcons.more_vert,
-            tooltip: 'More options',
-            isBusy: _edit.renaming,
-            menuChildren: [
-              MenuItemButton(
-                key: const ValueKey('audio_player_share'),
-                onPressed: () => shareOpenFile(
-                  context,
-                  path: track.relPath,
-                  deviceSerial: track.serial,
+    return MusicKeyboardShortcuts(
+      player: _player,
+      child: FileViewerChrome(
+        name: book != null && book.title.isNotEmpty
+            ? book.title
+            : _moved && track != null
+            ? track.title
+            : widget.name,
+        onClose: widget.onClose,
+        hasDownloadAction: !isFolderBook,
+        actions: [
+          if (_edit.trim.isBusy)
+            TrimProgress(
+              progress: _edit.trim.progress,
+              onCancel: _edit.trim.isCanceling ? null : _cancelTrim,
+            )
+          else if (_edit.trimming) ...[
+            QuarkBarChip(
+              key: const ValueKey('audio_player_trim_save'),
+              icon: QuarkIcons.check,
+              label: 'Save Clip',
+              tooltip: 'Save Clip',
+              onPressed: _saveTrim,
+            ),
+            QuarkBarChip(
+              key: const ValueKey('audio_player_trim_cancel'),
+              icon: QuarkIcons.close,
+              label: 'Cancel',
+              tooltip: 'Cancel',
+              onPressed: _edit.stopTrimming,
+            ),
+          ] else if (!isFolderBook && track != null && track.relPath.isNotEmpty)
+            QuarkBarMenuButton(
+              buttonKey: const ValueKey('audio_player_more'),
+              icon: QuarkIcons.more_vert,
+              tooltip: 'More options',
+              isBusy: _edit.renaming,
+              menuChildren: [
+                MenuItemButton(
+                  key: const ValueKey('audio_player_share'),
+                  onPressed: () => shareOpenFile(
+                    context,
+                    path: track.relPath,
+                    deviceSerial: track.serial,
+                  ),
+                  child: const Text('Share…'),
                 ),
-                child: const Text('Share…'),
-              ),
-              MenuItemButton(
-                key: const ValueKey('audio_player_rename'),
-                onPressed: _rename,
-                child: const Text('Rename…'),
-              ),
-              MenuItemButton(
-                key: const ValueKey('audio_player_trim'),
-                onPressed: player == null ? null : _edit.startTrimming,
-                child: const Text('Trim…'),
-              ),
+                MenuItemButton(
+                  key: const ValueKey('audio_player_rename'),
+                  onPressed: _rename,
+                  child: const Text('Rename…'),
+                ),
+                MenuItemButton(
+                  key: const ValueKey('audio_player_trim'),
+                  onPressed: player == null ? null : _edit.startTrimming,
+                  child: const Text('Trim…'),
+                ),
+              ],
+            ),
+          if (track != null)
+            QuarkBarIconButton(
+              key: const ValueKey('audio_player_queue'),
+              icon: QuarkIcons.queue_music,
+              tooltip: 'Queue',
+              onPressed: _showQueue,
+            ),
+          if (track != null)
+            QuarkBarIconButton(
+              key: const ValueKey('audio_player_lyrics'),
+              icon: QuarkIcons.lyrics,
+              tooltip: _showLyrics ? 'Hide lyrics' : 'Lyrics',
+              selected: _showLyrics,
+              onPressed: _toggleLyrics,
+            ),
+          if (!QuarkAppBar.isCompact(context))
+            QuarkBarIconButton(
+              key: const ValueKey('audio_player_shortcuts'),
+              icon: QuarkIcons.keyboard_shortcuts,
+              tooltip: 'Keyboard shortcuts (?)',
+              onPressed: () => unawaited(MusicShortcutsDialog.show(context)),
+            ),
+          if (!isFolderBook)
+            QuarkBarIconButton(
+              key: const ValueKey('audio_player_download'),
+              icon: QuarkIcons.download_outlined,
+              tooltip: 'Download',
+              isBusy: _downloading,
+              onPressed: _download,
+            ),
+        ],
+        body: MusicPlayerLyricsLayout(
+          showLyrics: track != null && _showLyrics,
+          controls: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _player.loading
+                  ? const QuarkLoader()
+                  : error != null
+                  ? ErrorView(
+                      message: error,
+                      onDownload: _download,
+                      downloading: _downloading,
+                    )
+                  : player != null
+                  ? AudioControls(
+                      controller: player,
+                      muted: _player.muted,
+                      onToggleMute: _player.toggleMute,
+                      onTogglePlay: _player.togglePlay,
+                      speed: _player.speed,
+                      speeds: _player.speeds,
+                      onSpeed: _player.setSpeed,
+                      showSeekButtons: !_player.isLongAudio,
+                      peaks: _waveform.peaks,
+                    )
+                  : const SizedBox.shrink(),
+              if (player != null && error == null && _player.isLongAudio)
+                MusicAudiobookControls(
+                  key: const ValueKey('audio_player_audiobook_controls'),
+                  onSkipBack: _player.skipBack,
+                  onSkipForward: _player.skipForward,
+                  skipBackBy: MusicPlayerController.skipBackBy,
+                  skipForwardBy: MusicPlayerController.skipForwardBy,
+                  sleepRemaining: _player.sleepRemaining,
+                  onSleepAfter: _player.sleepAfter,
+                  onSleepAtChapterEnd: hasChapters ? _sleepAtChapterEnd : null,
+                  onSleepOff: _player.cancelSleep,
+                  onAddBookmark: _addBookmark,
+                  onOpenBookmarks: _showBookmarks,
+                ),
+              if (_edit.trimming && player != null)
+                AudioTrimPanel(
+                  player: player,
+                  start: _edit.trimStart,
+                  end: _edit.trimEnd,
+                  onStartChanged: _edit.setTrimStart,
+                  onEndChanged: _edit.setTrimEnd,
+                ),
+              if (hasChapters && player != null)
+                AudioChaptersPanel(
+                  chapters: chapters,
+                  player: player,
+                  listenable: book != null ? _player : null,
+                  position: book != null ? () => _player.bookPosition : null,
+                  onSeek: book != null ? _player.seekAudiobook : null,
+                  onOpenList: _showChapters,
+                ),
+              if (track != null)
+                MusicQueueControls(
+                  shuffle: queue.shuffle,
+                  repeat: queue.repeat,
+                  onShuffle: queue.toggleShuffle,
+                  onPrevious: _player.previous,
+                  onNext: queue.hasNext ? _player.next : null,
+                  onRepeat: queue.cycleRepeat,
+                ),
             ],
           ),
-        if (track != null)
-          QuarkBarIconButton(
-            key: const ValueKey('audio_player_queue'),
-            icon: QuarkIcons.queue_music,
-            tooltip: 'Queue',
-            onPressed: _showQueue,
+          lyrics: AudioLyricsPanel(
+            lyrics: _lyrics,
+            lookup: _lookup,
+            player: player,
           ),
-        if (track != null)
-          QuarkBarIconButton(
-            key: const ValueKey('audio_player_lyrics'),
-            icon: QuarkIcons.lyrics,
-            tooltip: _showLyrics ? 'Hide lyrics' : 'Lyrics',
-            selected: _showLyrics,
-            onPressed: _toggleLyrics,
+          compactControls: AudioCompactControls(
+            player: player,
+            onTogglePlay: _player.togglePlay,
+            onPrevious: _player.previous,
+            onNext: queue.hasNext ? _player.next : null,
           ),
-        if (!isFolderBook)
-          QuarkBarIconButton(
-            key: const ValueKey('audio_player_download'),
-            icon: QuarkIcons.download_outlined,
-            tooltip: 'Download',
-            isBusy: _downloading,
-            onPressed: _download,
-          ),
-      ],
-      body: MusicPlayerLyricsLayout(
-        showLyrics: track != null && _showLyrics,
-        controls: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _player.loading
-                ? const QuarkLoader()
-                : error != null
-                ? ErrorView(
-                    message: error,
-                    onDownload: _download,
-                    downloading: _downloading,
-                  )
-                : player != null
-                ? AudioControls(
-                    controller: player,
-                    muted: _player.muted,
-                    onToggleMute: _player.toggleMute,
-                    onTogglePlay: _player.togglePlay,
-                    speed: _player.speed,
-                    speeds: _player.speeds,
-                    onSpeed: _player.setSpeed,
-                    showSeekButtons: !_player.isLongAudio,
-                    peaks: _waveform.peaks,
-                  )
-                : const SizedBox.shrink(),
-            if (player != null && error == null && _player.isLongAudio)
-              MusicAudiobookControls(
-                key: const ValueKey('audio_player_audiobook_controls'),
-                onSkipBack: _player.skipBack,
-                onSkipForward: _player.skipForward,
-                skipBackBy: MusicPlayerController.skipBackBy,
-                skipForwardBy: MusicPlayerController.skipForwardBy,
-                sleepRemaining: _player.sleepRemaining,
-                onSleepAfter: _player.sleepAfter,
-                onSleepAtChapterEnd: hasChapters ? _sleepAtChapterEnd : null,
-                onSleepOff: _player.cancelSleep,
-                onAddBookmark: _addBookmark,
-                onOpenBookmarks: _showBookmarks,
-              ),
-            if (_edit.trimming && player != null)
-              AudioTrimPanel(
-                player: player,
-                start: _edit.trimStart,
-                end: _edit.trimEnd,
-                onStartChanged: _edit.setTrimStart,
-                onEndChanged: _edit.setTrimEnd,
-              ),
-            if (hasChapters && player != null)
-              AudioChaptersPanel(
-                chapters: chapters,
-                player: player,
-                listenable: book != null ? _player : null,
-                position: book != null ? () => _player.bookPosition : null,
-                onSeek: book != null ? _player.seekAudiobook : null,
-                onOpenList: _showChapters,
-              ),
-            if (track != null)
-              MusicQueueControls(
-                shuffle: queue.shuffle,
-                repeat: queue.repeat,
-                onShuffle: queue.toggleShuffle,
-                onPrevious: _player.previous,
-                onNext: queue.hasNext ? _player.next : null,
-                onRepeat: queue.cycleRepeat,
-              ),
-          ],
-        ),
-        lyrics: AudioLyricsPanel(
-          lyrics: _lyrics,
-          lookup: _lookup,
-          player: player,
-        ),
-        compactControls: AudioCompactControls(
-          player: player,
-          onTogglePlay: _player.togglePlay,
-          onPrevious: _player.previous,
-          onNext: queue.hasNext ? _player.next : null,
         ),
       ),
     );

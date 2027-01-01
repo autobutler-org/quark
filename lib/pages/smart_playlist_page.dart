@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/controllers/smart_playlist_controller.dart';
 import 'package:quark/models/music_queue_models.dart';
@@ -15,6 +16,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/music_cover.dart';
+import 'package:quark/widgets/music/music_keyboard_shortcuts.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
 import 'package:quark/widgets/music/playlist_io_export_dialog_host.dart';
 import 'package:quark/widgets/music/playlist_name_dialog.dart';
@@ -38,6 +40,7 @@ class SmartPlaylistPage extends StatefulWidget {
     required this.name,
     this.controller,
     this.queue,
+    this.player,
     this.onSaveBytesToFile,
     super.key,
   });
@@ -50,6 +53,9 @@ class SmartPlaylistPage extends StatefulWidget {
 
   /// Injectable play queue; the app's own when null.
   final PlayQueueController? queue;
+
+  /// The player controlled by keyboard shortcuts; the app's own when null.
+  final MusicPlayerController? player;
 
   /// Saves exported bytes; defaults to [FilesService.saveBytesToFile].
   final Future<String?> Function(Uint8List bytes, String fileName)?
@@ -244,121 +250,129 @@ class _SmartPlaylistPageState extends State<SmartPlaylistPage>
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
-    return ListenableBuilder(
-      listenable: _controller,
-      builder: (context, _) {
-        final detail = _controller.detail;
-        final tracks = _controller.tracks;
-        final hasMore = _controller.hasMore;
-        return QuarkPageScaffold(
-          title: _controller.name,
-          icon: QuarkIcons.tune,
-          onRefresh: manualRefresh,
-          isRefreshing: isRefreshing,
-          actions: [
-            QuarkBarIconButton(
-              key: const ValueKey('music_back'),
-              icon: QuarkIcons.arrow_back,
-              tooltip: 'Back to playlists',
-              onPressed: () =>
-                  context.go(AppRoutes.musicTab(MusicTab.playlists)),
-            ),
-          ],
-          drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
-          body: RefreshIndicator(
+    return MusicKeyboardShortcuts(
+      player: widget.player,
+      child: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) {
+          final detail = _controller.detail;
+          final tracks = _controller.tracks;
+          final hasMore = _controller.hasMore;
+          return QuarkPageScaffold(
+            title: _controller.name,
+            icon: QuarkIcons.tune,
             onRefresh: manualRefresh,
-            child: MusicLoadState(
-              loading: isInitialLoad && detail == null,
-              error: _controller.error,
-              action: 'load the smart playlist',
-              onRetry: manualRefresh,
-              child: detail == null
-                  ? const SizedBox.shrink()
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SmartPlaylistHeader(
-                          ruleSummary: _controller.ruleSummary,
-                          totalCount: _controller.total,
-                          onPlay: tracks.isEmpty ? null : _playAll,
-                          onEditRules: _editRules,
-                          onSaveSnapshot: tracks.isEmpty ? null : _saveSnapshot,
-                          onExport: _export,
-                          onRename: _rename,
-                          onDelete: _delete,
-                          disabled: _controller.isSaving,
-                        ),
-                        const Divider(height: 1),
-                        Expanded(
-                          child: tracks.isEmpty
-                              ? ListView(
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  children: [
-                                    Padding(
-                                      padding: EdgeInsets.all(tokens.spacingXl),
-                                      child: Text(
-                                        'No songs match these rules yet. Edit '
-                                        'the rules or listen to more music.',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: tokens.mutedForeground,
+            isRefreshing: isRefreshing,
+            actions: [
+              QuarkBarIconButton(
+                key: const ValueKey('music_back'),
+                icon: QuarkIcons.arrow_back,
+                tooltip: 'Back to playlists',
+                onPressed: () =>
+                    context.go(AppRoutes.musicTab(MusicTab.playlists)),
+              ),
+            ],
+            drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
+            body: RefreshIndicator(
+              onRefresh: manualRefresh,
+              child: MusicLoadState(
+                loading: isInitialLoad && detail == null,
+                error: _controller.error,
+                action: 'load the smart playlist',
+                onRetry: manualRefresh,
+                child: detail == null
+                    ? const SizedBox.shrink()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SmartPlaylistHeader(
+                            ruleSummary: _controller.ruleSummary,
+                            totalCount: _controller.total,
+                            onPlay: tracks.isEmpty ? null : _playAll,
+                            onEditRules: _editRules,
+                            onSaveSnapshot: tracks.isEmpty
+                                ? null
+                                : _saveSnapshot,
+                            onExport: _export,
+                            onRename: _rename,
+                            onDelete: _delete,
+                            disabled: _controller.isSaving,
+                          ),
+                          const Divider(height: 1),
+                          Expanded(
+                            child: tracks.isEmpty
+                                ? ListView(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    children: [
+                                      Padding(
+                                        padding: EdgeInsets.all(
+                                          tokens.spacingXl,
+                                        ),
+                                        child: Text(
+                                          'No songs match these rules yet. Edit '
+                                          'the rules or listen to more music.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: tokens.mutedForeground,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
-                                )
-                              : ListView.builder(
-                                  physics:
-                                      const AlwaysScrollableScrollPhysics(),
-                                  itemCount: tracks.length + (hasMore ? 1 : 0),
-                                  itemBuilder: (context, index) {
-                                    if (index >= tracks.length) {
-                                      return Padding(
-                                        padding: EdgeInsets.all(
-                                          tokens.spacingMd,
-                                        ),
-                                        child: Center(
-                                          child: _controller.isLoadingMore
-                                              ? const QuarkLoader(size: 20)
-                                              : OutlinedButton(
-                                                  key: const ValueKey(
-                                                    'smart_playlist_load_more',
+                                    ],
+                                  )
+                                : ListView.builder(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    itemCount:
+                                        tracks.length + (hasMore ? 1 : 0),
+                                    itemBuilder: (context, index) {
+                                      if (index >= tracks.length) {
+                                        return Padding(
+                                          padding: EdgeInsets.all(
+                                            tokens.spacingMd,
+                                          ),
+                                          child: Center(
+                                            child: _controller.isLoadingMore
+                                                ? const QuarkLoader(size: 20)
+                                                : OutlinedButton(
+                                                    key: const ValueKey(
+                                                      'smart_playlist_load_more',
+                                                    ),
+                                                    onPressed:
+                                                        _controller.loadMore,
+                                                    child: Text(
+                                                      'Load more '
+                                                      '(${tracks.length} of '
+                                                      '${_controller.total})',
+                                                    ),
                                                   ),
-                                                  onPressed:
-                                                      _controller.loadMore,
-                                                  child: Text(
-                                                    'Load more '
-                                                    '(${tracks.length} of '
-                                                    '${_controller.total})',
-                                                  ),
-                                                ),
+                                          ),
+                                        );
+                                      }
+                                      final entry = tracks[index];
+                                      return TrackListTile(
+                                        item: _trackItem(entry),
+                                        coverBuilder: entry.track.hasCover
+                                            ? MusicCover.builder(
+                                                entry.track.relPath,
+                                                entry.track.serial,
+                                              )
+                                            : null,
+                                        onTap: (_) => _startPlayback(
+                                          entry.track,
+                                          startIndex: index,
                                         ),
                                       );
-                                    }
-                                    final entry = tracks[index];
-                                    return TrackListTile(
-                                      item: _trackItem(entry),
-                                      coverBuilder: entry.track.hasCover
-                                          ? MusicCover.builder(
-                                              entry.track.relPath,
-                                              entry.track.serial,
-                                            )
-                                          : null,
-                                      onTap: (_) => _startPlayback(
-                                        entry.track,
-                                        startIndex: index,
-                                      ),
-                                    );
-                                  },
-                                ),
-                        ),
-                      ],
-                    ),
+                                    },
+                                  ),
+                          ),
+                        ],
+                      ),
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

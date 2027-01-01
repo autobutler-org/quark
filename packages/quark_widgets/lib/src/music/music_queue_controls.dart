@@ -11,8 +11,9 @@ import '../theme/quark_tokens.dart';
 /// button, such as next at the end of a queue that does not repeat. Shuffle
 /// and repeat are lit in the primary color while on, and repeat shows its
 /// one-track glyph for [MusicRepeatMode.one]. Each button's tooltip and
-/// semantics name its state ("Shuffle on", "Repeat one"), so a screen reader
-/// hears what a press will change. Nothing animates.
+/// semantics name its state and keyboard shortcut ("Shuffle on (S)",
+/// "Repeat one (R)"), so a screen reader hears what a press will change.
+/// Nothing animates.
 ///
 /// Key prefixes: `music_queue_shuffle`, `music_queue_previous`,
 /// `music_queue_next` and `music_queue_repeat` on the buttons.
@@ -62,9 +63,9 @@ class MusicQueueControls extends StatelessWidget {
     final tokens = QuarkTokens.of(context);
     Color? lit(bool on) => on ? tokens.primary : null;
     final repeatLabel = switch (repeat) {
-      MusicRepeatMode.off => 'Repeat off',
-      MusicRepeatMode.all => 'Repeat all',
-      MusicRepeatMode.one => 'Repeat one',
+      MusicRepeatMode.off => 'Repeat off (R)',
+      MusicRepeatMode.all => 'Repeat all (R)',
+      MusicRepeatMode.one => 'Repeat one (R)',
     };
     return Wrap(
       alignment: WrapAlignment.center,
@@ -73,7 +74,7 @@ class MusicQueueControls extends StatelessWidget {
       children: [
         IconButton(
           key: const ValueKey('music_queue_shuffle'),
-          tooltip: shuffle ? 'Shuffle on' : 'Shuffle off',
+          tooltip: shuffle ? 'Shuffle on (S)' : 'Shuffle off (S)',
           isSelected: shuffle,
           color: lit(shuffle),
           icon: const Icon(QuarkIcons.shuffle),
@@ -81,14 +82,14 @@ class MusicQueueControls extends StatelessWidget {
         ),
         IconButton(
           key: const ValueKey('music_queue_previous'),
-          tooltip: 'Previous',
+          tooltip: 'Previous (Shift+←)',
           iconSize: 32,
           icon: const Icon(QuarkIcons.skip_previous),
           onPressed: onPrevious,
         ),
         IconButton(
           key: const ValueKey('music_queue_next'),
-          tooltip: 'Next',
+          tooltip: 'Next (Shift+→)',
           iconSize: 32,
           icon: const Icon(QuarkIcons.skip_next),
           onPressed: onNext,

@@ -66,8 +66,10 @@ void main() {
       ),
     );
 
-    expect(find.byTooltip('Shuffle on'), findsOneWidget);
-    expect(find.byTooltip('Repeat one'), findsOneWidget);
+    expect(find.byTooltip('Shuffle on (S)'), findsOneWidget);
+    expect(find.byTooltip('Previous (Shift+←)'), findsOneWidget);
+    expect(find.byTooltip('Next (Shift+→)'), findsOneWidget);
+    expect(find.byTooltip('Repeat one (R)'), findsOneWidget);
     expect(find.byIcon(QuarkIcons.repeat_one), findsOneWidget);
     final shuffle = tester.widget<IconButton>(
       find.byKey(const ValueKey('music_queue_shuffle')),
@@ -78,8 +80,8 @@ void main() {
 
   testWidgets('shows repeat off and all with the repeat glyph', (tester) async {
     for (final (mode, label) in [
-      (MusicRepeatMode.off, 'Repeat off'),
-      (MusicRepeatMode.all, 'Repeat all'),
+      (MusicRepeatMode.off, 'Repeat off (R)'),
+      (MusicRepeatMode.all, 'Repeat all (R)'),
     ]) {
       await pumpAt(
         tester,
@@ -88,7 +90,7 @@ void main() {
       expect(find.byTooltip(label), findsOneWidget);
       expect(find.byIcon(QuarkIcons.repeat), findsOneWidget);
     }
-    expect(find.byTooltip('Shuffle off'), findsOneWidget);
+    expect(find.byTooltip('Shuffle off (S)'), findsOneWidget);
   });
 
   test('repeat cycles off, all, one, off', () {

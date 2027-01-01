@@ -349,28 +349,49 @@ belongs to, never sent to the Quark. The bar is `MusicMiniPlayer`, keyed `music_
 
 **Steps:**
 
-1. In a browser, switch to another tab, then press the keyboard's play/pause, next and previous media keys.
-2. Open the browser's or the operating system's media controls.
-3. On a phone, switch to another app, or turn the screen off, then use the controls on the lock screen, in the
+1. On any Music page (`/music`, album, artist, playlist, smart playlist, composer or work) or in the open full
+   player, press **Space**, **←** / **→**, **Shift+←** / **Shift+→**, **M**, **S**, **R** and **?**.
+2. Focus the Music search field (or open a dialog such as **Edit info**), type letters including `m`, `s`, `r`,
+   spaces and `?`, then focus a button and press **Space**.
+3. Navigate to another page such as Photos or a video player and press **Space** or the arrow keys.
+4. In a browser, switch to another tab, then press the keyboard's play/pause, next and previous media keys.
+5. Open the browser's or the operating system's media controls.
+6. On a phone, switch to another app, or turn the screen off, then use the controls on the lock screen, in the
    notification (Android) or in Control Center (iOS).
-4. On a Linux or macOS desktop, use the desktop's media controls (Control Center on a Mac) or the keyboard's media keys with the app in the
+7. On a Linux or macOS desktop, use the desktop's media controls (Control Center on a Mac) or the keyboard's media keys with the app in the
    background.
 
 **Expected result:**
 
-- The media keys pause and play the song, move on to the next one in the queue and go back, as the bar's buttons
-  do.
-- The media controls show the song's title, artist and album and how far through it is, and their buttons and
+- On Music pages and in the full player (whenever a song is loaded):
+  - **Space** pauses and plays (holding it toggles once; in a browser it does not scroll the page).
+  - **←** / **→** seeks back and forward 10 seconds (15 seconds back and 30 seconds forward for long audio);
+    holding an arrow keeps seeking.
+  - **Shift+←** / **Shift+→** moves to the previous or next song (previous goes to the start of the song first past
+    three seconds; at the end of the queue with repeat off, next does nothing and shows no error).
+  - **M** mutes and unmutes, **S** toggles shuffle, and **R** cycles repeat (off, all, one).
+  - **?** (and the keyboard button in the full player's top bar on wider screens) opens the music shortcuts dialog.
+  - Each player button's tooltip names its key (for example, "Pause (Space)", "Next (Shift+→)", "Mute (M)").
+- Typing in any text field or while a dialog, menu or drawer is open never fires a shortcut. Pressing **Space** on
+  a focused button activates that button once without double-toggling playback. When no song is loaded, playback
+  shortcuts do nothing.
+- Outside Music pages and the full player, in-app music keys do not fire so the photo viewer, video player and
+  Slides keep **Space** and the arrow keys.
+- The keyboard's media keys pause and play the song, move on to the next one in the queue and go back, as the bar's
+  buttons do.
+- The system media controls show the song's title, artist and album and how far through it is, and their buttons and
   seek bar control the player.
 - The music keeps playing with the app in the background.
 - A song with cover art shows it on the lock screen and in the notification.
-- For long audio, the controls skip back 15 seconds and forward 30 instead of only changing songs.
+- For long audio, the system controls skip back 15 seconds and forward 30 instead of only changing songs.
 
-**Notes:** #4768, #4802, #5678. In the browser this is the Media Session API. In the apps it is `audio_service`: on
-Android a media notification and a media foreground service, so the system does not stop the app while music
-plays; on iOS the lock screen and Control Center; on macOS Control Center; on Linux MPRIS over D-Bus. The Windows app plays
-music with no system controls. Nothing leaves the device but the
-cover, which comes from the Quark's thumbnails. Swiping the paused music's notification away ends it.
+**Notes:** #4768, #4802, #5678, #6087. In-app shortcuts are handled by `MusicKeyboardShortcuts`; the help dialog is
+keyed `music_shortcuts_dialog` (Close: `music_shortcuts_close`) and the full player's bar button is keyed
+`audio_player_shortcuts` (hidden on compact phone widths). In the browser, background media keys use the Media
+Session API. In the apps they use `audio_service`: on Android a media notification and a media foreground service,
+so the system does not stop the app while music plays; on iOS the lock screen and Control Center; on macOS Control
+Center; on Linux MPRIS over D-Bus. The Windows app plays music with no system media controls yet. Nothing leaves the
+device but the cover, which comes from the Quark's thumbnails. Swiping the paused music's notification away ends it.
 
 ---
 

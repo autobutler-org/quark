@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/classical_music_controller.dart';
 import 'package:quark/controllers/music_controller.dart';
+import 'package:quark/controllers/music_player_controller.dart';
 import 'package:quark/controllers/music_tag_editor_controller.dart';
 import 'package:quark/controllers/play_queue_controller.dart';
 import 'package:quark/models/classical_music.dart';
@@ -16,6 +17,7 @@ import 'package:quark/widgets/layout/app_drawer.dart';
 import 'package:quark/widgets/music/classical_person_recording_list.dart';
 import 'package:quark/widgets/music/classical_work_list.dart';
 import 'package:quark/widgets/music/music_album_grid.dart';
+import 'package:quark/widgets/music/music_keyboard_shortcuts.dart';
 import 'package:quark/widgets/music/music_load_state.dart';
 import 'package:quark/widgets/music/music_tag_editor_dialog_host.dart';
 import 'package:quark/widgets/music/music_track_list.dart';
@@ -37,12 +39,13 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// song, `classical_work_<workKey>` on each composed work and
 /// `classical_person_recording_<role>_<recordingKey>` on each recording.
 class MusicArtistPage extends StatefulWidget {
-  /// Creates the page for the musician [name]. [controller] and
-  /// [personController] are for tests.
+  /// Creates the page for the musician [name]. [controller],
+  /// [personController], and [player] are for tests.
   const MusicArtistPage({
     required this.name,
     this.controller,
     this.personController,
+    this.player,
     super.key,
   });
 
@@ -54,6 +57,9 @@ class MusicArtistPage extends StatefulWidget {
 
   /// The classical credits; the real services when null.
   final ClassicalPersonController? personController;
+
+  /// The player controlled by keyboard shortcuts; the app's own when null.
+  final MusicPlayerController? player;
 
   @override
   State<MusicArtistPage> createState() => _MusicArtistPageState();
@@ -145,74 +151,77 @@ class _MusicArtistPageState extends State<MusicArtistPage>
 
   @override
   Widget build(BuildContext context) {
-    return QuarkPageScaffold(
-      title: widget.name,
-      icon: QuarkIcons.person_outline,
-      onRefresh: manualRefresh,
-      isRefreshing: isRefreshing,
-      actions: [
-        QuarkBarIconButton(
-          key: const ValueKey('music_back'),
-          icon: QuarkIcons.arrow_back,
-          tooltip: 'Back to artists',
-          onPressed: () => context.go(AppRoutes.musicTab(MusicTab.artists)),
-        ),
-      ],
-      drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
-      body: RefreshIndicator(
+    return MusicKeyboardShortcuts(
+      player: widget.player,
+      child: QuarkPageScaffold(
+        title: widget.name,
+        icon: QuarkIcons.person_outline,
         onRefresh: manualRefresh,
-        notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
-        child: ListenableBuilder(
-          listenable: _state,
-          builder: (context, _) => MusicLoadState(
-            loading:
-                isInitialLoad && _hasNoAlbumsOrSongs && !_person.hasCredits,
-            error:
-                _controller.error ??
-                (_hasNoAlbumsOrSongs && !_person.hasCredits
-                    ? _person.error
-                    : null),
-            action: 'load the artist',
-            onRetry: manualRefresh,
-            child: QuarkTabView(
-              tabs: [
-                if (!_hasNoAlbumsOrSongs || !_person.hasCredits) ...[
-                  QuarkTab(
-                    label: 'Albums',
-                    child: MusicAlbumGrid(
-                      albums: _controller.albums,
-                      onTap: (key) => context.go(AppRoutes.musicAlbum(key)),
-                      onEditInfo: _editAlbumInfo,
+        isRefreshing: isRefreshing,
+        actions: [
+          QuarkBarIconButton(
+            key: const ValueKey('music_back'),
+            icon: QuarkIcons.arrow_back,
+            tooltip: 'Back to artists',
+            onPressed: () => context.go(AppRoutes.musicTab(MusicTab.artists)),
+          ),
+        ],
+        drawer: const AppDrawer(activeSection: QuarkDrawerSection.music),
+        body: RefreshIndicator(
+          onRefresh: manualRefresh,
+          notificationPredicate: (n) => n.metrics.axis == Axis.vertical,
+          child: ListenableBuilder(
+            listenable: _state,
+            builder: (context, _) => MusicLoadState(
+              loading:
+                  isInitialLoad && _hasNoAlbumsOrSongs && !_person.hasCredits,
+              error:
+                  _controller.error ??
+                  (_hasNoAlbumsOrSongs && !_person.hasCredits
+                      ? _person.error
+                      : null),
+              action: 'load the artist',
+              onRetry: manualRefresh,
+              child: QuarkTabView(
+                tabs: [
+                  if (!_hasNoAlbumsOrSongs || !_person.hasCredits) ...[
+                    QuarkTab(
+                      label: 'Albums',
+                      child: MusicAlbumGrid(
+                        albums: _controller.albums,
+                        onTap: (key) => context.go(AppRoutes.musicAlbum(key)),
+                        onEditInfo: _editAlbumInfo,
+                      ),
                     ),
-                  ),
-                  QuarkTab(
-                    label: 'Songs',
-                    child: MusicTrackList(
-                      tracks: _controller.tracks,
-                      onTap: _play,
-                      onEditInfo: _editTrackInfo,
+                    QuarkTab(
+                      label: 'Songs',
+                      child: MusicTrackList(
+                        tracks: _controller.tracks,
+                        onTap: _play,
+                        onEditInfo: _editTrackInfo,
+                      ),
                     ),
-                  ),
+                  ],
+                  if (_person.worksComposed.isNotEmpty)
+                    QuarkTab(
+                      label: 'Works composed',
+                      child: ClassicalWorkList(
+                        works: _person.worksComposed,
+                        showComposer: false,
+                        onTap: (workKey) =>
+                            context.go(AppRoutes.musicWork(workKey)),
+                      ),
+                    ),
+                  if (_person.recordingsPerformed.isNotEmpty)
+                    QuarkTab(
+                      label: 'Recordings',
+                      child: ClassicalPersonRecordingList(
+                        recordings: _person.recordingsPerformed,
+                        onTap: _openRecording,
+                      ),
+                    ),
                 ],
-                if (_person.worksComposed.isNotEmpty)
-                  QuarkTab(
-                    label: 'Works composed',
-                    child: ClassicalWorkList(
-                      works: _person.worksComposed,
-                      showComposer: false,
-                      onTap: (workKey) =>
-                          context.go(AppRoutes.musicWork(workKey)),
-                    ),
-                  ),
-                if (_person.recordingsPerformed.isNotEmpty)
-                  QuarkTab(
-                    label: 'Recordings',
-                    child: ClassicalPersonRecordingList(
-                      recordings: _person.recordingsPerformed,
-                      onTap: _openRecording,
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
         ),
