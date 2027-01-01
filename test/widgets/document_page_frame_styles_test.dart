@@ -224,4 +224,95 @@ void main() {
       );
     });
   }
+
+  RenderParagraph paragraphOf(WidgetTester tester, String text) => tester
+      .renderObjectList<RenderParagraph>(find.byType(RichText))
+      .firstWhere((p) => p.text.toPlainText() == text);
+
+  Rect boundsOfLine(WidgetTester tester, String text) {
+    final paragraph = paragraphOf(tester, text);
+    final topLeft = paragraph.localToGlobal(Offset.zero);
+    return topLeft & paragraph.size;
+  }
+
+  // Converted documents carry no explicit paragraph spacing; the editor gives
+  // paragraphs and aligned blocks the same bottom gap as QuarkDocumentView
+  // so converted text does not run together (#6084).
+  testWidgets('paragraphs and aligned lines keep visible bottom spacing', (
+    tester,
+  ) async {
+    await pumpFrame(
+      tester,
+      Document.fromJson([
+        {'insert': 'Title'},
+        {
+          'insert': '\n',
+          'attributes': {'align': 'center'},
+        },
+        {'insert': 'Date'},
+        {
+          'insert': '\n',
+          'attributes': {'align': 'center'},
+        },
+        {'insert': 'First paragraph\nSecond paragraph\n'},
+      ]),
+    );
+
+    final styles = tester
+        .widget<QuillEditor>(find.byType(QuillEditor))
+        .config
+        .customStyles!;
+    final expectedGap = QuarkTokens.dark.spacingMd;
+    expect(styles.paragraph!.verticalSpacing.bottom, expectedGap);
+    expect(styles.align!.verticalSpacing.bottom, expectedGap);
+    expect(styles.align!.lineSpacing.bottom, expectedGap);
+
+    final title = boundsOfLine(tester, 'Title');
+    final date = boundsOfLine(tester, 'Date');
+    final first = boundsOfLine(tester, 'First paragraph');
+    final second = boundsOfLine(tester, 'Second paragraph');
+
+    expect(date.top - title.bottom, moreOrLessEquals(expectedGap, epsilon: 1));
+    expect(first.top - date.bottom, moreOrLessEquals(expectedGap, epsilon: 1));
+    expect(
+      second.top - first.bottom,
+      moreOrLessEquals(expectedGap, epsilon: 1),
+    );
+  });
+
+  testWidgets('aligned headings keep both heading styling and text alignment', (
+    tester,
+  ) async {
+    await pumpFrame(
+      tester,
+      Document.fromJson([
+        {'insert': 'Centered heading'},
+        {
+          'insert': '\n',
+          'attributes': {'header': 1, 'align': 'center'},
+        },
+        {'insert': 'Right heading'},
+        {
+          'insert': '\n',
+          'attributes': {'header': 2, 'align': 'right'},
+        },
+        {'insert': 'Body\n'},
+      ]),
+    );
+
+    final centered = paragraphOf(tester, 'Centered heading');
+    final right = paragraphOf(tester, 'Right heading');
+    final body = styleOfLine(tester, 'Body');
+
+    expect(centered.textAlign, TextAlign.center);
+    expect(
+      styleOfLine(tester, 'Centered heading').fontSize,
+      greaterThan(body.fontSize!),
+    );
+    expect(right.textAlign, TextAlign.end);
+    expect(
+      styleOfLine(tester, 'Right heading').fontSize,
+      greaterThan(body.fontSize!),
+    );
+  });
 }
