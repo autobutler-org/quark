@@ -65,6 +65,14 @@ void main() {
         serial: 'sd1',
         rotationQuarters: 3,
       ),
+      wire.PhotoItem(
+        relPath: 'camera/c.dng',
+        fileName: 'c.dng',
+        size: 1,
+        mtime: 1700000002,
+        serial: 'sd1',
+        rawDevelopVersion: '8f3c2a1b',
+      ),
     ]);
     await c.refresh();
 
@@ -77,6 +85,10 @@ void main() {
     expect(
       c.thumbnailUrl('sd1:camera/b.jpg')?.queryParameters['v'],
       '1700000001.3',
+    );
+    expect(
+      c.thumbnailUrl('sd1:camera/c.dng')?.queryParameters['v'],
+      '1700000002.0.r8f3c2a1b',
     );
   });
 

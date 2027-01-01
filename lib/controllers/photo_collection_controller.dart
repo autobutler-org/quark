@@ -525,6 +525,7 @@ class PhotoCollectionController extends ChangeNotifier with SafeNotifier {
     item.mtime,
     item.rotationQuarters,
     keyFrame: item.keyFrameVersion,
+    rawDevelop: item.rawDevelopVersion,
   );
 
   static PurgedPhoto _purged(wire.PhotoItem item) =>

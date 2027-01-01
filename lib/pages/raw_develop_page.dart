@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/raw_develop_controller.dart';
+import 'package:quark/services/thumbnail_cache_manager.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_dialog_utils.dart';
 import 'package:quark/utils/photo_edit_dialogs.dart';
@@ -10,9 +11,9 @@ import 'package:quark_widgets/quark_widgets.dart';
 /// original, non-destructive recipe saving (**Save**), and full-size JPEG
 /// export (**Save as copy**). The original RAW file is never modified.
 ///
-/// Pushed over the photo viewer; pops with the new JPEG copy's relative path
-/// when **Save as copy** succeeds, or null when only the recipe was saved or
-/// canceled.
+/// Pushed over the photo viewer; pops with the path of the file that holds
+/// the edit ([relPath] when **Save** persists the recipe, or the new JPEG
+/// copy's path when **Save as copy** succeeds), or null when canceled.
 class RawDevelopPage extends StatefulWidget {
   /// Opens the RAW development editor for the photo at [relPath].
   const RawDevelopPage({
@@ -68,9 +69,12 @@ class _RawDevelopPageState extends State<RawDevelopPage> {
   Future<void> _saveRecipe() async {
     try {
       await _controller.saveRecipe();
+      await ThumbnailCacheManager.evictPath(
+        widget.relPath,
+        serial: widget.serial,
+      );
       if (!mounted) return;
-      showMessage(context, 'Saved RAW recipe');
-      Navigator.of(context).pop();
+      Navigator.of(context).pop(widget.relPath);
     } catch (e) {
       if (mounted) {
         showMessage(context, Errors.rawDevelop(e, 'save the RAW recipe'));

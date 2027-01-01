@@ -20,6 +20,9 @@ class FakeThumbnailStore extends Fake implements BaseCacheManager {
   /// Every URL fetched, in order, refused ones included.
   final fetched = <String>[];
 
+  /// Every cache key evicted via [removeFile], in order.
+  final removed = <String>[];
+
   final _files = MemoryCacheSystem();
 
   @override
@@ -42,5 +45,7 @@ class FakeThumbnailStore extends Fake implements BaseCacheManager {
   }
 
   @override
-  Future<void> removeFile(String key) async {}
+  Future<void> removeFile(String key) async {
+    removed.add(key);
+  }
 }

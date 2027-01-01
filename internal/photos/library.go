@@ -194,12 +194,49 @@ type GenerateRawThumbnailParams struct {
 	RelPath string
 	Width   uint
 	Height  uint
+	Recipe  *RawDevelopRecipe
 }
 
-// GenerateRawThumbnail creates a thumbnail of a camera RAW from the preview
-// it carries, read from the namespace ([DecodeRaw]), turned upright, with
-// the dHash of the whole upright preview.
+// GenerateRawThumbnail creates a thumbnail of a camera RAW: developed with its
+// saved non-destructive RawDevelopRecipe when present (#6028), or from the
+// embedded preview it carries ([DecodeRaw]) otherwise, turned upright, with
+// the dHash of the whole upright image.
 func GenerateRawThumbnail(params GenerateRawThumbnailParams) (*GenerateThumbnailResult, error) {
+	recipe := params.Recipe
+	if recipe == nil && params.FS != nil {
+		ctx := params.Ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		var err error
+		recipe, err = SavedRawDevelop(ctx, params.FS, params.RelPath)
+		if err != nil {
+			return nil, fmt.Errorf("read saved RAW recipe: %w", err)
+		}
+	}
+	if recipe != nil && !recipe.IsIdentity() {
+		maxSide := max(PreviewLongEdge, int(max(params.Width, params.Height)))
+		developed, err := DevelopRawImage(DevelopRawImageParams{
+			Ctx:     params.Ctx,
+			FS:      params.FS,
+			RelPath: params.RelPath,
+			Recipe:  *recipe,
+			MaxSide: maxSide,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to develop RAW file: %w", err)
+		}
+		thumbnail, err := uprightThumbnail(developed.Image, 1, params.Width, params.Height)
+		if err != nil {
+			return nil, fmt.Errorf("crop RAW thumbnail: %w", err)
+		}
+		return &GenerateThumbnailResult{
+			Thumbnail: thumbnail,
+			Format:    "jpeg",
+			DHash:     uprightDHash(developed.Image, 1),
+		}, nil
+	}
+
 	raw, err := DecodeRaw(DecodeRawParams{Ctx: params.Ctx, FS: params.FS, RelPath: params.RelPath})
 	if err != nil {
 		return nil, fmt.Errorf("failed to convert RAW file: %w", err)

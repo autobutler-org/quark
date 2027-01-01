@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/authenticated_service.dart';
+import 'package:quark/services/photo_disk_cache.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
@@ -88,6 +89,7 @@ class RawDevelopService with AuthenticatedService {
         'Failed to save RAW development recipe',
       );
     }
+    await PhotoDiskCache.evict(relPath, serial: serial);
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     return RawDevelopRecipe.fromJson(
       body['recipe'] as Map<String, dynamic>? ?? const {},

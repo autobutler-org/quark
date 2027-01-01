@@ -163,6 +163,37 @@ func (r *router) downloadFile(c *gin.Context) *serverutil.Response {
 			defer sem.Release()
 		}
 
+		if opened.Kind == DownloadRawJPEG && opened.RawRecipe != nil {
+			committed := false
+			commitHeaders := func() {
+				if committed {
+					return
+				}
+				committed = true
+				c.Header("Content-Disposition", contentDisposition(c, opened.FileName, fmt.Sprintf("inline; filename=%s", opened.FileName)))
+				c.Header("Content-Type", opened.ContentType)
+				c.Status(http.StatusOK)
+			}
+			_, err = photos.StreamDevelopedRawJPEG(photos.StreamDevelopedRawJPEGParams{
+				Ctx:     ctx,
+				FS:      fsys,
+				RelPath: filePath,
+				Recipe:  *opened.RawRecipe,
+				Quality: jpegQuality,
+				Dest: onFirstWrite{
+					onFirst: commitHeaders,
+					w:       c.Writer,
+				},
+			})
+			if err != nil {
+				if !committed {
+					return decodeError(err)
+				}
+				slog.Error("download: developed RAW JPEG stream failed", "path", filePath, "err", err)
+			}
+			return nil
+		}
+
 		// Decoded before the headers go out, so a RAW whose preview is too
 		// large is a 422 rather than a cut-off 200.
 		var img image.Image
@@ -844,4 +875,16 @@ func (r *router) deleteUploadSession(c *gin.Context) *serverutil.Response {
 	}
 	r.publishUploadSessionChanged(userID, sessionID)
 	return serverutil.Ok()
+}
+
+type onFirstWrite struct {
+	onFirst func()
+	w       io.Writer
+}
+
+func (o onFirstWrite) Write(p []byte) (int, error) {
+	if len(p) > 0 && o.onFirst != nil {
+		o.onFirst()
+	}
+	return o.w.Write(p)
 }

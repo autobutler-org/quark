@@ -44,16 +44,38 @@ func openRender(ctx context.Context, queries db.Querier, registry vfs.Registry, 
 	if err != nil {
 		return nil, nil, err
 	}
-	file, err := fsys.Open(ctx, accessutil.Canonical(photo.RelPath))
+	canonical := accessutil.Canonical(photo.RelPath)
+	policy := o.Metadata
+	if policy == "" {
+		policy = MetadataRemoveLocation
+	}
+	if IsRawFile(canonical) {
+		info, statErr := fsys.Stat(ctx, canonical)
+		if errors.Is(statErr, vfs.ErrNotFound) || errors.Is(statErr, vfs.ErrIsDirectory) || (statErr == nil && info.IsDir) {
+			return nil, nil, ErrPhotoNotFound
+		}
+		if statErr != nil {
+			return nil, nil, fmt.Errorf("stat %s: %w", photo.RelPath, statErr)
+		}
+		render := func(w io.Writer) (RenderResult, error) {
+			result, err := RenderRaw(RenderRawParams{
+				Ctx: ctx, FS: fsys, RelPath: canonical,
+				RotationQuarters: quarters, LongEdge: o.LongEdge, Format: o.renderFormat(),
+				Quality: o.Quality, Metadata: policy, Dst: w,
+			})
+			if errors.Is(err, ErrRenderNotStarted) {
+				return result, errors.Join(ErrNotAnImage, err)
+			}
+			return result, err
+		}
+		return render, func() {}, nil
+	}
+	file, err := fsys.Open(ctx, canonical)
 	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) {
 		return nil, nil, ErrPhotoNotFound
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("open %s: %w", photo.RelPath, err)
-	}
-	policy := o.Metadata
-	if policy == "" {
-		policy = MetadataRemoveLocation
 	}
 	render := func(w io.Writer) (RenderResult, error) {
 		if _, err := file.Seek(0, io.SeekStart); err != nil {

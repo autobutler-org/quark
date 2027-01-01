@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"math"
 	"os"
@@ -487,6 +488,127 @@ func TestEditStore_RawDevelopRecipe(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, InstructionsPath("moved.cr3"))); !os.IsNotExist(err) {
 		t.Fatalf("expected recipe sidecar deleted after reset, stat err = %v", err)
 	}
+}
+
+func TestEditStore_RawDevelopInstructionsOriginalAndRevert(t *testing.T) {
+	dir := t.TempDir()
+	fsys := mustLocalVFS(t, dir)
+	ctx := context.Background()
+	store := NewEditStore()
+
+	rawContent := []byte("camera raw bytes")
+	rawSHA := sha256.Sum256(rawContent)
+	if err := os.WriteFile(filepath.Join(dir, "portrait.cr3"), rawContent, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	want := RawDevelopRecipe{Exposure: 1.0, Warmth: 0.2, Highlights: 0.4}
+	if _, err := store.WriteRawDevelop(ctx, fsys, nil, "", "portrait.cr3", want); err != nil {
+		t.Fatalf("WriteRawDevelop: %v", err)
+	}
+
+	kept, err := store.Instructions(InstructionsParams{Ctx: ctx, FS: fsys, Path: "portrait.cr3"})
+	if err != nil {
+		t.Fatalf("Instructions: %v", err)
+	}
+	if kept.Instructions == nil || kept.Instructions.RawDevelop == nil || *kept.Instructions.RawDevelop != want {
+		t.Fatalf("Instructions = %+v, want RawDevelop %+v", kept, want)
+	}
+	if kept.Original != "portrait.cr3" {
+		t.Fatalf("Instructions.Original = %q, want portrait.cr3", kept.Original)
+	}
+
+	orig, err := Original(OriginalParams{Ctx: ctx, FS: fsys, Path: "portrait.cr3"})
+	if err != nil || orig.Path != "portrait.cr3" || orig.Size != int64(len(rawContent)) {
+		t.Fatalf("Original = (%+v, %v), want portrait.cr3 (%d bytes)", orig, err, len(rawContent))
+	}
+
+	if err := store.Revert(RevertParams{Ctx: ctx, FS: fsys, Path: "portrait.cr3"}); err != nil {
+		t.Fatalf("Revert: %v", err)
+	}
+	afterRevert, err := store.Instructions(InstructionsParams{Ctx: ctx, FS: fsys, Path: "portrait.cr3"})
+	if err != nil || afterRevert.Instructions != nil {
+		t.Fatalf("Instructions after Revert = (%+v, %v), want empty", afterRevert, err)
+	}
+	gotRaw, _ := os.ReadFile(filepath.Join(dir, "portrait.cr3"))
+	if sha256.Sum256(gotRaw) != rawSHA {
+		t.Fatal("Revert modified the RAW file")
+	}
+}
+
+func TestGenerateRawThumbnail_AppliesSavedRecipe(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	mid := image.NewRGBA(image.Rect(0, 0, 32, 24))
+	for y := range 24 {
+		for x := range 32 {
+			mid.SetRGBA(x, y, color.RGBA{R: 80, G: 85, B: 90, A: 255})
+		}
+	}
+	var jpgBuf bytes.Buffer
+	if err := jpeg.Encode(&jpgBuf, mid, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatal(err)
+	}
+	jpg := jpgBuf.Bytes()
+	f := newTIFFFile(binary.LittleEndian, "II*\x00")
+	off := f.put(jpg)
+	rawBytes := f.setIFD0(f.ifd(0, append(jpegAt(off, jpg), orientationEntry(1))...))
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sample.dng"), rawBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fsys := mustLocalVFS(t, dir)
+	ctx := context.Background()
+
+	baseThumb, err := GenerateRawThumbnail(GenerateRawThumbnailParams{
+		Ctx: ctx, FS: fsys, RelPath: "sample.dng", Width: 24, Height: 24,
+	})
+	if err != nil {
+		t.Fatalf("baseline GenerateRawThumbnail: %v", err)
+	}
+
+	store := NewEditStore()
+	if _, err := store.WriteRawDevelop(ctx, fsys, nil, "", "sample.dng", RawDevelopRecipe{Exposure: 1.2}); err != nil {
+		t.Fatalf("WriteRawDevelop: %v", err)
+	}
+
+	brightThumb, err := GenerateRawThumbnail(GenerateRawThumbnailParams{
+		Ctx: ctx, FS: fsys, RelPath: "sample.dng", Width: 24, Height: 24,
+	})
+	if err != nil {
+		t.Fatalf("developed GenerateRawThumbnail: %v", err)
+	}
+	if meanLumaImage(brightThumb.Thumbnail) <= meanLumaImage(baseThumb.Thumbnail)+10 {
+		t.Fatalf("saved RAW recipe did not brighten thumbnail: base=%.1f bright=%.1f",
+			meanLumaImage(baseThumb.Thumbnail), meanLumaImage(brightThumb.Thumbnail))
+	}
+
+	brightPreview, err := GenerateRawThumbnail(GenerateRawThumbnailParams{
+		Ctx: ctx, FS: fsys, RelPath: "sample.dng", Width: PreviewLongEdge, Height: 0,
+	})
+	if err != nil {
+		t.Fatalf("developed preview GenerateRawThumbnail: %v", err)
+	}
+	basePreview, err := DecodeRaw(DecodeRawParams{Ctx: ctx, FS: fsys, RelPath: "sample.dng"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meanLumaImage(brightPreview.Thumbnail) <= meanLumaImage(basePreview.Upright())+10 {
+		t.Fatalf("saved RAW recipe did not brighten preview: base=%.1f bright=%.1f",
+			meanLumaImage(basePreview.Upright()), meanLumaImage(brightPreview.Thumbnail))
+	}
+}
+
+func meanLumaImage(img image.Image) float64 {
+	b := img.Bounds()
+	var sum float64
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			sum += 0.2126*float64(r>>8) + 0.7152*float64(g>>8) + 0.0722*float64(bl>>8)
+		}
+	}
+	return sum / float64(b.Dx()*b.Dy())
 }
 
 func TestRawDevelop_EmbeddedFallbackAndCorpusSamples(t *testing.T) {

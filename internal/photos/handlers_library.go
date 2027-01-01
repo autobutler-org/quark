@@ -48,8 +48,9 @@ type PaginatedPhotosResponse struct {
 // changes when the photo is rotated or given a new key photo (#4217).
 type PhotoListing struct {
 	PhotoSummary
-	RotationQuarters int64  `json:"rotationQuarters,omitempty"`
-	KeyFrameVersion  string `json:"keyFrameVersion,omitempty"`
+	RotationQuarters  int64  `json:"rotationQuarters,omitempty"`
+	KeyFrameVersion   string `json:"keyFrameVersion,omitempty"`
+	RawDevelopVersion string `json:"rawDevelopVersion,omitempty"`
 }
 
 func (r *router) listPhotos(c *gin.Context) *serverutil.Response {
@@ -70,6 +71,13 @@ func (r *router) listPhotos(c *gin.Context) *serverutil.Response {
 	photos := make([]PhotoListing, len(result.Photos))
 	for i, photo := range result.Photos {
 		photos[i].PhotoSummary = photo
+		if !photo.IsVideo && IsRawFile(photo.RelPath) {
+			if fsys, fsErr := vfs.FilesFS(r.deps.VFSRegistry, photo.Serial); fsErr == nil {
+				if state, recErr := r.deps.PhotoEdits.ReadRawDevelop(c.Request.Context(), fsys, photo.RelPath); recErr == nil && state.HasRecipe {
+					photos[i].RawDevelopVersion = state.Recipe.Version()
+				}
+			}
+		}
 		if params.Queries == nil {
 			continue
 		}
@@ -215,6 +223,10 @@ type PhotoMetadataJSON struct {
 	// KeyFrame is the frame of a Live Photo's motion the caller sees in
 	// place of the camera's still (#4159). Absent while it shows the still.
 	KeyFrame *keyFrameResponse `json:"keyFrame,omitempty"`
+	// RawDevelopVersion is the digest of the saved camera RAW development
+	// recipe (#6028), part of the photo's thumbnail version. Absent when the
+	// photo is not a RAW or has no saved recipe.
+	RawDevelopVersion string `json:"rawDevelopVersion,omitempty"`
 	// LensProfile is the automatic lens correction matched from the external
 	// lensfun database for this photo's camera, lens, focal length and
 	// aperture (#4510). Absent when no profile matches.
@@ -298,6 +310,7 @@ func (r *router) getMetadata(c *gin.Context) *serverutil.Response {
 		EmbeddedCaption:    result.EmbeddedCaption,
 		CanEditCaption:     check.Allowed,
 		KeyFrame:           keyFrame,
+		RawDevelopVersion:  result.RawDevelopVersion,
 		LensProfile:        result.LensProfile,
 	})
 }

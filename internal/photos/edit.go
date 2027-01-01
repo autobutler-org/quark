@@ -217,9 +217,6 @@ func readInstructions(ctx context.Context, fsys vfs.VFS, p string) (Instructions
 		slog.Warn("photo edits: unreadable edit instructions", "path", InstructionsPath(p), "err", err)
 		return InstructionsResult{}, nil
 	}
-	if info, err := fsys.Stat(ctx, OriginalPath(p)); err != nil || info.IsDir {
-		return InstructionsResult{}, nil
-	}
 	photo, err := fsys.Stat(ctx, p)
 	if err != nil {
 		return InstructionsResult{}, notFound(err)
@@ -227,7 +224,16 @@ func readInstructions(ctx context.Context, fsys vfs.VFS, p string) (Instructions
 	if photo.Size != kept.Photo.Size || !photo.ModTime.Equal(kept.Photo.ModTime) {
 		return InstructionsResult{}, nil
 	}
-	return InstructionsResult{Instructions: &kept, Original: OriginalPath(p)}, nil
+	original := OriginalPath(p)
+	if info, err := fsys.Stat(ctx, original); err != nil || info.IsDir {
+		if !IsRawFile(p) || kept.RawDevelop == nil || kept.RawDevelop.Validate() != nil || kept.RawDevelop.IsIdentity() {
+			return InstructionsResult{}, nil
+		}
+		normalized := kept.RawDevelop.Normalized()
+		kept.RawDevelop = &normalized
+		original = p
+	}
+	return InstructionsResult{Instructions: &kept, Original: original}, nil
 }
 
 // writeInstructions keeps kept as the instructions of the photo at p, as it
@@ -272,6 +278,28 @@ func SavedAdjustments(ctx context.Context, fsys vfs.VFS, p string) (*Adjustments
 	return adj, nil
 }
 
+// SavedRawDevelop returns the non-destructive RAW development recipe kept
+// beside the camera RAW photo at p (#4208, #6028), or nil when p is not a RAW
+// photo, carries no saved recipe, or changed on disk since the recipe was saved.
+func SavedRawDevelop(ctx context.Context, fsys vfs.VFS, p string) (*RawDevelopRecipe, error) {
+	if fsys == nil || !IsRawFile(p) {
+		return nil, nil
+	}
+	p, err := cleanPath(p)
+	if err != nil {
+		return nil, err
+	}
+	kept, err := readInstructions(ctx, fsys, p)
+	if err != nil || kept.Instructions == nil || kept.Instructions.RawDevelop == nil {
+		return nil, err
+	}
+	recipe := kept.Instructions.RawDevelop.Normalized()
+	if recipe.Validate() != nil || recipe.IsIdentity() {
+		return nil, nil
+	}
+	return &recipe, nil
+}
+
 // OriginalParams asks whether a photo has a kept original.
 type OriginalParams struct {
 	Ctx context.Context
@@ -298,6 +326,21 @@ func Original(params OriginalParams) (OriginalResult, error) {
 	}
 	info, err := params.FS.Stat(params.Ctx, OriginalPath(p))
 	if errors.Is(err, vfs.ErrNotFound) || (err == nil && info.IsDir) {
+		if IsRawFile(p) {
+			recipe, recErr := SavedRawDevelop(params.Ctx, params.FS, p)
+			if recErr != nil {
+				return OriginalResult{}, recErr
+			}
+			if recipe != nil {
+				rawInfo, statErr := params.FS.Stat(params.Ctx, p)
+				if statErr != nil {
+					return OriginalResult{}, notFound(statErr)
+				}
+				if !rawInfo.IsDir {
+					return OriginalResult{Path: p, Size: rawInfo.Size}, nil
+				}
+			}
+		}
 		return OriginalResult{}, nil
 	}
 	if err != nil {
@@ -516,6 +559,16 @@ func (s *EditStore) Revert(params RevertParams) error {
 	original := OriginalPath(p)
 	src, err := fsys.Open(ctx, original)
 	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) {
+		if IsRawFile(p) {
+			if kept, instErr := readInstructions(ctx, fsys, p); instErr == nil && kept.Instructions != nil && kept.Instructions.RawDevelop != nil {
+				if err := writeInstructions(ctx, fsys, p, nil); err != nil {
+					return err
+				}
+				sidecarutil.RemoveIfEmpty(ctx, fsys, path.Dir(original))
+				publishChanged(params.Bus, params.Serial, p)
+				return nil
+			}
+		}
 		return ErrNoOriginal
 	}
 	if err != nil {

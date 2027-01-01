@@ -6,13 +6,16 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"image/png"
 	"io"
 	"log/slog"
 	"math"
@@ -26,6 +29,7 @@ import (
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/autobutler-org/quark/pkg/util/sidecarutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
+	"github.com/bep/imagemeta"
 )
 
 const (
@@ -115,6 +119,21 @@ func (r RawDevelopRecipe) Normalized() RawDevelopRecipe {
 func (r RawDevelopRecipe) IsIdentity() bool {
 	n := r.Normalized()
 	return n.Exposure == 0 && n.Warmth == 0 && n.Tint == 0 && n.Highlights == 0 && n.WhiteBalance == ""
+}
+
+// Version returns a short deterministic digest of r for thumbnail cache keys
+// and versioned URLs, or "" when r is the identity recipe or invalid.
+func (r RawDevelopRecipe) Version() string {
+	n := r.Normalized()
+	if n.Validate() != nil || n.IsIdentity() {
+		return ""
+	}
+	body, err := json.Marshal(n)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:4])
 }
 
 // Validate checks that every field of r is finite and within its documented range.
@@ -600,80 +619,120 @@ type DevelopRawPreviewResult struct {
 	Source string
 }
 
-// DevelopRawPreview renders a bounded-size JPEG preview of a camera RAW photo
-// with recipe applied. When dcraw_emu or dcraw is installed and FS implements
-// vfs.HostPather, it streams half-size 16-bit linear sensor data directly into
-// a bounded preview accumulator; otherwise it falls back to the embedded
-// preview decoded in pure Go.
-func DevelopRawPreview(params DevelopRawPreviewParams) (DevelopRawPreviewResult, error) {
+// DevelopRawImageParams asks for an upright developed image of a RAW photo.
+type DevelopRawImageParams struct {
+	Ctx     context.Context
+	FS      vfs.VFS
+	RelPath string
+	Recipe  RawDevelopRecipe
+	// MaxSide caps the long side in pixels. Zero renders at full resolution.
+	MaxSide int
+}
+
+// DevelopRawImageResult holds an upright developed RAW image and its source.
+type DevelopRawImageResult struct {
+	Image  *image.RGBA
+	Width  int
+	Height int
+	Source string
+}
+
+// DevelopRawImage renders an upright RGBA image of a camera RAW photo with
+// recipe applied, bounded to MaxSide on its long side (or full size when
+// MaxSide <= 0).
+func DevelopRawImage(params DevelopRawImageParams) (DevelopRawImageResult, error) {
 	if !IsRawFile(params.RelPath) {
-		return DevelopRawPreviewResult{}, ErrNotRawPhoto
+		return DevelopRawImageResult{}, ErrNotRawPhoto
 	}
 	if err := params.Recipe.Validate(); err != nil {
-		return DevelopRawPreviewResult{}, err
+		return DevelopRawImageResult{}, err
 	}
 	ctx := params.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := statEditPhoto(ctx, params.FS, params.RelPath); err != nil {
-		return DevelopRawPreviewResult{}, err
+		return DevelopRawImageResult{}, err
 	}
 
 	release, err := acquireRawDevelopSlot(ctx)
 	if err != nil {
-		return DevelopRawPreviewResult{}, err
+		return DevelopRawImageResult{}, err
 	}
 	defer release()
 
-	side := previewSide(params.MaxSide)
 	mathParams := PrepareRawDevelopMath(params.Recipe)
-
 	if hostPath, pathErr := HostPath(ctx, params.FS, params.RelPath); pathErr == nil {
 		if _, _, ok := FindRawSensorDecoder(); ok {
-			res, sensorErr := developPreviewFromSensor(ctx, hostPath, params.Recipe, mathParams, side, params.Dest)
+			res, sensorErr := developImageFromSensor(ctx, hostPath, params.Recipe, mathParams, params.MaxSide)
 			if sensorErr == nil {
 				return res, nil
 			}
-			// Decode-budget refusals and context cancellations are authoritative.
 			if errors.Is(sensorErr, ErrImageTooLarge) || ctx.Err() != nil {
-				return DevelopRawPreviewResult{}, sensorErr
+				return DevelopRawImageResult{}, sensorErr
 			}
-			slog.Warn("photos: RAW sensor preview failed, falling back to embedded preview", "path", params.RelPath, "err", sensorErr)
+			slog.Warn("photos: RAW sensor develop failed, falling back to embedded preview", "path", params.RelPath, "err", sensorErr)
 		}
 	}
 
-	return developPreviewFromEmbedded(ctx, params.FS, params.RelPath, mathParams, side, params.Dest)
+	return developImageFromEmbedded(ctx, params.FS, params.RelPath, mathParams, params.MaxSide)
 }
 
-func developPreviewFromSensor(
+// DevelopRawPreview renders a bounded-size JPEG preview of a camera RAW photo
+// with recipe applied. When dcraw_emu or dcraw is installed and FS implements
+// vfs.HostPather, it streams half-size 16-bit linear sensor data directly into
+// a bounded preview accumulator; otherwise it falls back to the embedded
+// preview decoded in pure Go.
+func DevelopRawPreview(params DevelopRawPreviewParams) (DevelopRawPreviewResult, error) {
+	res, err := DevelopRawImage(DevelopRawImageParams{
+		Ctx:     params.Ctx,
+		FS:      params.FS,
+		RelPath: params.RelPath,
+		Recipe:  params.Recipe,
+		MaxSide: previewSide(params.MaxSide),
+	})
+	if err != nil {
+		return DevelopRawPreviewResult{}, err
+	}
+	if err := jpeg.Encode(params.Dest, res.Image, &jpeg.Options{Quality: rawPreviewJPEGQuality}); err != nil {
+		return DevelopRawPreviewResult{}, err
+	}
+	return DevelopRawPreviewResult{Width: res.Width, Height: res.Height, Source: res.Source}, nil
+}
+
+func developImageFromSensor(
 	ctx context.Context,
 	hostPath string,
 	recipe RawDevelopRecipe,
 	mathParams RawDevelopMathParams,
 	side int,
-	dest io.Writer,
-) (DevelopRawPreviewResult, error) {
-	runCtx, cancel := context.WithTimeout(ctx, rawDevelopPreviewTimeout)
+) (DevelopRawImageResult, error) {
+	timeout := rawDevelopExportTimeout
+	halfSize := false
+	if side > 0 && side <= MaxPreviewSide {
+		timeout = rawDevelopPreviewTimeout
+		halfSize = true
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	proc, err := startRawSensorDecode(runCtx, hostPath, rawSensorDecodeOptions{
-		HalfSize:          true,
+		HalfSize:          halfSize,
 		AutoWB:            recipe.WhiteBalance == "auto",
 		RebuildHighlights: recipe.Highlights > 0,
 	})
 	if err != nil {
-		return DevelopRawPreviewResult{}, err
+		return DevelopRawImageResult{}, err
 	}
 
 	ppm, err := newPPMStream(proc.Stdout())
 	if err != nil {
 		proc.Abort()
-		return DevelopRawPreviewResult{}, err
+		return DevelopRawImageResult{}, err
 	}
 
 	pw, ph := scaledBounds(ppm.width, ppm.height, side)
-	// Accumulate linear RGB directly into the bounded preview grid (pw × ph)
+	// Accumulate linear RGB directly into the bounded grid (pw × ph)
 	// while streaming one source scanline at a time.
 	accum := make([]float64, pw*ph*3)
 	counts := make([]int, pw*ph)
@@ -682,11 +741,11 @@ func developPreviewFromSensor(
 	for sy := range ppm.height {
 		if err := runCtx.Err(); err != nil {
 			proc.Abort()
-			return DevelopRawPreviewResult{}, err
+			return DevelopRawImageResult{}, err
 		}
 		if err := ppm.ReadLinearRow(row); err != nil {
 			proc.Abort()
-			return DevelopRawPreviewResult{}, fmt.Errorf("read RAW sensor row %d: %w", sy, err)
+			return DevelopRawImageResult{}, fmt.Errorf("read RAW sensor row %d: %w", sy, err)
 		}
 		dy := sy * ph / ppm.height
 		rowBase := dy * pw
@@ -702,7 +761,7 @@ func developPreviewFromSensor(
 		}
 	}
 	if err := proc.Wait(); err != nil {
-		return DevelopRawPreviewResult{}, err
+		return DevelopRawImageResult{}, err
 	}
 
 	out := image.NewRGBA(image.Rect(0, 0, pw, ph))
@@ -715,23 +774,19 @@ func developPreviewFromSensor(
 			out.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: 255})
 		}
 	}
-	if err := jpeg.Encode(dest, out, &jpeg.Options{Quality: rawPreviewJPEGQuality}); err != nil {
-		return DevelopRawPreviewResult{}, err
-	}
-	return DevelopRawPreviewResult{Width: pw, Height: ph, Source: RawDevelopSourceSensor}, nil
+	return DevelopRawImageResult{Image: out, Width: pw, Height: ph, Source: RawDevelopSourceSensor}, nil
 }
 
-func developPreviewFromEmbedded(
+func developImageFromEmbedded(
 	ctx context.Context,
 	fsys vfs.VFS,
 	relPath string,
 	mathParams RawDevelopMathParams,
 	side int,
-	dest io.Writer,
-) (DevelopRawPreviewResult, error) {
+) (DevelopRawImageResult, error) {
 	decoded, err := DecodeRaw(DecodeRawParams{Ctx: ctx, FS: fsys, RelPath: relPath})
 	if err != nil {
-		return DevelopRawPreviewResult{}, err
+		return DevelopRawImageResult{}, err
 	}
 	img := decoded.Upright()
 	bounds := img.Bounds()
@@ -761,10 +816,7 @@ func developPreviewFromEmbedded(
 			out.SetRGBA(x, y, color.RGBA{R: r, G: g, B: b, A: 255})
 		}
 	}
-	if err := jpeg.Encode(dest, out, &jpeg.Options{Quality: rawPreviewJPEGQuality}); err != nil {
-		return DevelopRawPreviewResult{}, err
-	}
-	return DevelopRawPreviewResult{Width: pw, Height: ph, Source: RawDevelopSourcePreview}, nil
+	return DevelopRawImageResult{Image: out, Width: pw, Height: ph, Source: RawDevelopSourcePreview}, nil
 }
 
 // AutoRawDevelopParams asks for automatic RAW development settings.
@@ -894,6 +946,74 @@ type DevelopRawExportResult struct {
 	Source string
 }
 
+// StreamDevelopedRawJPEGParams streams a full-size developed JPEG of a RAW photo.
+type StreamDevelopedRawJPEGParams struct {
+	Ctx        context.Context
+	FS         vfs.VFS
+	RelPath    string
+	Recipe     RawDevelopRecipe
+	Quality    int
+	Metadata   MetadataPolicy
+	SourceExif []byte
+	Dest       io.Writer
+}
+
+// StreamDevelopedRawJPEGResult reports the dimensions and source of a streamed RAW JPEG.
+type StreamDevelopedRawJPEGResult struct {
+	Width  int
+	Height int
+	Source string
+}
+
+// StreamDevelopedRawJPEG develops a full-size JPEG from sensor data (or the
+// embedded preview fallback) directly onto Dest in 16-row bands, keeping peak
+// heap bounded to one MCU band. Failures before the first byte reaches Dest
+// wrap ErrRenderNotStarted.
+func StreamDevelopedRawJPEG(params StreamDevelopedRawJPEGParams) (StreamDevelopedRawJPEGResult, error) {
+	if !IsRawFile(params.RelPath) {
+		return StreamDevelopedRawJPEGResult{}, errors.Join(ErrRenderNotStarted, ErrNotRawPhoto)
+	}
+	if err := params.Recipe.Validate(); err != nil {
+		return StreamDevelopedRawJPEGResult{}, errors.Join(ErrRenderNotStarted, err)
+	}
+	ctx := params.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := statEditPhoto(ctx, params.FS, params.RelPath); err != nil {
+		return StreamDevelopedRawJPEGResult{}, errors.Join(ErrRenderNotStarted, err)
+	}
+
+	release, err := acquireRawDevelopSlot(ctx)
+	if err != nil {
+		return StreamDevelopedRawJPEGResult{}, errors.Join(ErrRenderNotStarted, err)
+	}
+	defer release()
+
+	quality := params.Quality
+	if quality <= 0 {
+		quality = rawExportJPEGQuality
+	}
+	quality = min(max(quality, 1), 100)
+	mathParams := PrepareRawDevelopMath(params.Recipe)
+
+	if hostPath, pathErr := HostPath(ctx, params.FS, params.RelPath); pathErr == nil {
+		if _, _, ok := FindRawSensorDecoder(); ok {
+			res, sensorErr := streamDevelopedFromSensor(ctx, params, hostPath, mathParams, quality)
+			if sensorErr == nil {
+				return res, nil
+			}
+			// Only fall back to the embedded preview when nothing was written yet.
+			if !errors.Is(sensorErr, ErrRenderNotStarted) || errors.Is(sensorErr, ErrImageTooLarge) || ctx.Err() != nil {
+				return StreamDevelopedRawJPEGResult{}, sensorErr
+			}
+			slog.Warn("photos: RAW sensor stream failed, falling back to embedded preview", "path", params.RelPath, "err", sensorErr)
+		}
+	}
+
+	return streamDevelopedFromEmbedded(ctx, params, mathParams, quality)
+}
+
 // DevelopRawExport streams a full-size developed JPEG from sensor data (or the
 // embedded preview fallback) into EditStore.SaveCopy. The original RAW file is
 // never modified, and peak Go heap stays bounded to one 16-row JPEG MCU band.
@@ -912,27 +1032,46 @@ func DevelopRawExport(params DevelopRawExportParams) (DevelopRawExportResult, er
 		return DevelopRawExportResult{}, err
 	}
 
-	release, err := acquireRawDevelopSlot(ctx)
-	if err != nil {
-		return DevelopRawExportResult{}, err
+	pr, pw := io.Pipe()
+	type streamRes struct {
+		res StreamDevelopedRawJPEGResult
+		err error
 	}
-	defer release()
+	ch := make(chan streamRes, 1)
+	go func() {
+		res, err := StreamDevelopedRawJPEG(StreamDevelopedRawJPEGParams{
+			Ctx:     ctx,
+			FS:      params.FS,
+			RelPath: params.RelPath,
+			Recipe:  params.Recipe,
+			Quality: rawExportJPEGQuality,
+			Dest:    pw,
+		})
+		_ = pw.CloseWithError(err)
+		ch <- streamRes{res: res, err: err}
+	}()
 
-	mathParams := PrepareRawDevelopMath(params.Recipe)
-	if hostPath, pathErr := HostPath(ctx, params.FS, params.RelPath); pathErr == nil {
-		if _, _, ok := FindRawSensorDecoder(); ok {
-			res, sensorErr := exportFromSensor(ctx, params, hostPath, mathParams)
-			if sensorErr == nil {
-				return res, nil
-			}
-			if errors.Is(sensorErr, ErrImageTooLarge) || ctx.Err() != nil {
-				return DevelopRawExportResult{}, sensorErr
-			}
-			slog.Warn("photos: RAW sensor export failed, falling back to embedded preview", "path", params.RelPath, "err", sensorErr)
+	saved, saveErr := params.Store.SaveCopy(SaveCopyParams{
+		Ctx:     ctx,
+		FS:      params.FS,
+		Bus:     params.Bus,
+		Serial:  params.Serial,
+		Path:    params.RelPath,
+		DestDir: params.DestDir,
+		Content: pr,
+	})
+	_ = pr.Close()
+	sr := <-ch
+	if saveErr != nil {
+		if sr.err != nil {
+			return DevelopRawExportResult{}, sr.err
 		}
+		return DevelopRawExportResult{}, saveErr
 	}
-
-	return exportFromEmbedded(ctx, params, mathParams)
+	if sr.err != nil {
+		return DevelopRawExportResult{}, sr.err
+	}
+	return DevelopRawExportResult{Path: saved.Path, Source: sr.res.Source}, nil
 }
 
 // streamingPPMImage implements image.Image over a streaming ppmStream in
@@ -1024,12 +1163,26 @@ func (s *streamingPPMImage) loadBand(targetY int) {
 	}
 }
 
-func exportFromSensor(
+func rawJPEGWriter(dest io.Writer, sourceExif []byte, policy MetadataPolicy, width, height int) io.Writer {
+	if len(sourceExif) == 0 || !policy.Valid() {
+		return dest
+	}
+	exif, err := RewriteExif(RewriteExifParams{
+		Exif: sourceExif, Policy: policy, Width: width, Height: height,
+	})
+	if err != nil || len(exif) == 0 {
+		return dest
+	}
+	return &insertWriter{w: dest, after: 2, insert: jpegApp1(exif)}
+}
+
+func streamDevelopedFromSensor(
 	ctx context.Context,
-	params DevelopRawExportParams,
+	params StreamDevelopedRawJPEGParams,
 	hostPath string,
 	mathParams RawDevelopMathParams,
-) (DevelopRawExportResult, error) {
+	quality int,
+) (StreamDevelopedRawJPEGResult, error) {
 	runCtx, cancel := context.WithTimeout(ctx, rawDevelopExportTimeout)
 	defer cancel()
 
@@ -1039,128 +1192,206 @@ func exportFromSensor(
 		RebuildHighlights: params.Recipe.Highlights > 0,
 	})
 	if err != nil {
-		return DevelopRawExportResult{}, err
+		return StreamDevelopedRawJPEGResult{}, errors.Join(ErrRenderNotStarted, err)
 	}
 
 	ppm, err := newPPMStream(proc.Stdout())
 	if err != nil {
 		proc.Abort()
-		return DevelopRawExportResult{}, err
+		return StreamDevelopedRawJPEGResult{}, errors.Join(ErrRenderNotStarted, err)
 	}
 
 	streamImg := newStreamingPPMImage(runCtx, ppm, mathParams)
-	pr, pw := io.Pipe()
-	encodeErrCh := make(chan error, 1)
-	go func() {
-		bw := bufio.NewWriterSize(pw, 64*1024)
-		encErr := jpeg.Encode(bw, streamImg, &jpeg.Options{Quality: rawExportJPEGQuality})
-		if encErr == nil {
-			encErr = streamImg.err
-		}
-		if encErr == nil {
-			encErr = bw.Flush()
-		}
-		if encErr != nil {
-			proc.Abort()
-			_ = pw.CloseWithError(encErr)
-			encodeErrCh <- encErr
-			return
-		}
-		waitErr := proc.Wait()
-		if waitErr != nil {
-			_ = pw.CloseWithError(waitErr)
-			encodeErrCh <- waitErr
-			return
-		}
-		_ = pw.Close()
-		encodeErrCh <- nil
-	}()
-
-	saved, saveErr := params.Store.SaveCopy(SaveCopyParams{
-		Ctx:     runCtx,
-		FS:      params.FS,
-		Bus:     params.Bus,
-		Serial:  params.Serial,
-		Path:    params.RelPath,
-		DestDir: params.DestDir,
-		Content: pr,
-	})
-	_ = pr.Close()
-	encErr := <-encodeErrCh
-	if saveErr != nil {
-		if encErr != nil {
-			return DevelopRawExportResult{}, encErr
-		}
-		return DevelopRawExportResult{}, saveErr
+	bw := bufio.NewWriterSize(rawJPEGWriter(params.Dest, params.SourceExif, params.Metadata, ppm.width, ppm.height), 64*1024)
+	encErr := jpeg.Encode(bw, streamImg, &jpeg.Options{Quality: quality})
+	if encErr == nil {
+		encErr = streamImg.err
+	}
+	if encErr == nil {
+		encErr = bw.Flush()
 	}
 	if encErr != nil {
-		return DevelopRawExportResult{}, encErr
+		proc.Abort()
+		return StreamDevelopedRawJPEGResult{}, encErr
 	}
-	return DevelopRawExportResult{Path: saved.Path, Source: RawDevelopSourceSensor}, nil
+	if err := proc.Wait(); err != nil {
+		return StreamDevelopedRawJPEGResult{}, err
+	}
+	return StreamDevelopedRawJPEGResult{Width: ppm.width, Height: ppm.height, Source: RawDevelopSourceSensor}, nil
 }
 
-func exportFromEmbedded(
+func streamDevelopedFromEmbedded(
 	ctx context.Context,
-	params DevelopRawExportParams,
+	params StreamDevelopedRawJPEGParams,
 	mathParams RawDevelopMathParams,
-) (DevelopRawExportResult, error) {
+	quality int,
+) (StreamDevelopedRawJPEGResult, error) {
 	decoded, err := DecodeRaw(DecodeRawParams{Ctx: ctx, FS: params.FS, RelPath: params.RelPath})
 	if err != nil {
-		return DevelopRawExportResult{}, err
+		return StreamDevelopedRawJPEGResult{}, errors.Join(ErrRenderNotStarted, err)
 	}
 	img := decoded.Upright()
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	fetch := fetcher(img)
 
-	pr, pw := io.Pipe()
-	encodeErrCh := make(chan error, 1)
-	go func() {
-		bw := bufio.NewWriterSize(pw, 64*1024)
-		banded := &embeddedRawImage{
-			ctx:    ctx,
-			w:      w,
-			h:      h,
-			fetch:  fetch,
-			params: mathParams,
-		}
-		encErr := jpeg.Encode(bw, banded, &jpeg.Options{Quality: rawExportJPEGQuality})
-		if encErr == nil {
-			encErr = ctx.Err()
-		}
-		if encErr == nil {
-			encErr = bw.Flush()
-		}
-		if encErr != nil {
-			_ = pw.CloseWithError(encErr)
-			encodeErrCh <- encErr
-			return
-		}
-		_ = pw.Close()
-		encodeErrCh <- nil
-	}()
-
-	saved, saveErr := params.Store.SaveCopy(SaveCopyParams{
-		Ctx:     ctx,
-		FS:      params.FS,
-		Bus:     params.Bus,
-		Serial:  params.Serial,
-		Path:    params.RelPath,
-		DestDir: params.DestDir,
-		Content: pr,
-	})
-	_ = pr.Close()
-	encErr := <-encodeErrCh
-	if saveErr != nil {
-		if encErr != nil {
-			return DevelopRawExportResult{}, encErr
-		}
-		return DevelopRawExportResult{}, saveErr
+	bw := bufio.NewWriterSize(rawJPEGWriter(params.Dest, params.SourceExif, params.Metadata, w, h), 64*1024)
+	banded := &embeddedRawImage{
+		ctx:    ctx,
+		w:      w,
+		h:      h,
+		fetch:  fetch,
+		params: mathParams,
+	}
+	encErr := jpeg.Encode(bw, banded, &jpeg.Options{Quality: quality})
+	if encErr == nil {
+		encErr = ctx.Err()
+	}
+	if encErr == nil {
+		encErr = bw.Flush()
 	}
 	if encErr != nil {
-		return DevelopRawExportResult{}, encErr
+		return StreamDevelopedRawJPEGResult{}, encErr
 	}
-	return DevelopRawExportResult{Path: saved.Path, Source: RawDevelopSourcePreview}, nil
+	return StreamDevelopedRawJPEGResult{Width: w, Height: h, Source: RawDevelopSourcePreview}, nil
+}
+
+// RenderRawParams configures RenderRaw for exporting or downloading a camera RAW photo.
+type RenderRawParams struct {
+	Ctx              context.Context
+	FS               vfs.VFS
+	RelPath          string
+	RotationQuarters int64
+	LongEdge         int
+	Format           RenderFormat
+	Quality          int
+	Metadata         MetadataPolicy
+	Dst              io.Writer
+}
+
+// RenderRaw renders a camera RAW photo (applying any saved non-destructive
+// RawDevelopRecipe, viewer rotation, LongEdge cap, Format, Quality, and EXIF
+// MetadataPolicy) onto Dst. Failures before the first byte wrap ErrRenderNotStarted.
+func RenderRaw(params RenderRawParams) (RenderResult, error) {
+	if params.Format != RenderJPEG && params.Format != RenderPNG {
+		return RenderResult{}, fmt.Errorf("%w: cannot encode %q", ErrRenderNotStarted, params.Format)
+	}
+	ctx := params.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	recipe, err := SavedRawDevelop(ctx, params.FS, params.RelPath)
+	if err != nil {
+		return RenderResult{}, errors.Join(ErrRenderNotStarted, err)
+	}
+	sourceExif := readRawPreviewExif(ctx, params.FS, params.RelPath, params.Metadata)
+	quarters := ((params.RotationQuarters % 4) + 4) % 4
+
+	if recipe != nil && quarters == 0 && params.LongEdge <= 0 && params.Format == RenderJPEG {
+		quality := params.Quality
+		if quality == 0 {
+			quality = DefaultRenderQuality
+		}
+		res, err := StreamDevelopedRawJPEG(StreamDevelopedRawJPEGParams{
+			Ctx:        ctx,
+			FS:         params.FS,
+			RelPath:    params.RelPath,
+			Recipe:     *recipe,
+			Quality:    quality,
+			Metadata:   params.Metadata,
+			SourceExif: sourceExif,
+			Dest:       params.Dst,
+		})
+		if err != nil {
+			return RenderResult{}, err
+		}
+		return RenderResult{Width: res.Width, Height: res.Height}, nil
+	}
+
+	var img image.Image
+	if recipe != nil {
+		developed, devErr := DevelopRawImage(DevelopRawImageParams{
+			Ctx:     ctx,
+			FS:      params.FS,
+			RelPath: params.RelPath,
+			Recipe:  *recipe,
+			MaxSide: params.LongEdge,
+		})
+		if devErr != nil {
+			return RenderResult{}, errors.Join(ErrRenderNotStarted, devErr)
+		}
+		img = developed.Image
+	} else {
+		decoded, decErr := DecodeRaw(DecodeRawParams{Ctx: ctx, FS: params.FS, RelPath: params.RelPath})
+		if decErr != nil {
+			return RenderResult{}, errors.Join(ErrRenderNotStarted, decErr)
+		}
+		img = decoded.Upright()
+		b := img.Bounds()
+		if long := max(b.Dx(), b.Dy()); params.LongEdge > 0 && long > params.LongEdge {
+			if k := min(long/params.LongEdge, min(b.Dx(), b.Dy())); k >= 2 {
+				img = boxReduce(img, k)
+				b = img.Bounds()
+			}
+			img = fitLongEdge(img, uint(b.Dx()), uint(b.Dy()), uint(params.LongEdge))
+		}
+	}
+	if quarters != 0 {
+		img = ApplyRotation(img, quarters)
+	}
+	result := RenderResult{Width: img.Bounds().Dx(), Height: img.Bounds().Dy()}
+
+	var exif []byte
+	if len(sourceExif) > 0 && params.Metadata.Valid() {
+		exif, _ = RewriteExif(RewriteExifParams{
+			Exif: sourceExif, Policy: params.Metadata, Width: result.Width, Height: result.Height,
+		})
+	}
+	if params.Format == RenderPNG {
+		dst := params.Dst
+		if len(exif) > 0 {
+			dst = &insertWriter{w: params.Dst, after: 8 + 25, insert: pngChunk("eXIf", exif)}
+		}
+		err = png.Encode(dst, img)
+	} else {
+		quality := params.Quality
+		if quality == 0 {
+			quality = DefaultRenderQuality
+		}
+		dst := params.Dst
+		if len(exif) > 0 {
+			dst = &insertWriter{w: params.Dst, after: 2, insert: jpegApp1(exif)}
+		}
+		err = jpeg.Encode(dst, onWhite(img), &jpeg.Options{Quality: min(max(quality, 1), 100)})
+	}
+	if err != nil {
+		return RenderResult{}, fmt.Errorf("encode %s: %w", params.Format, err)
+	}
+	return result, nil
+}
+
+func readRawPreviewExif(ctx context.Context, fsys vfs.VFS, relPath string, policy MetadataPolicy) []byte {
+	if !policy.Valid() || fsys == nil {
+		return nil
+	}
+	f, err := fsys.Open(ctx, relPath)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil
+	}
+	preview, err := RawPreview(RawPreviewParams{Source: f, Size: size})
+	if err != nil {
+		return nil
+	}
+	block, err := ReadExif(preview.Preview, imagemeta.JPEG)
+	if err != nil {
+		return nil
+	}
+	return block
 }
 
 type embeddedRawImage struct {
@@ -1218,32 +1449,16 @@ func (s *EditStore) ReadRawDevelop(ctx context.Context, fsys vfs.VFS, relPath st
 }
 
 func readRawDevelopLocked(ctx context.Context, fsys vfs.VFS, p string) (RawDevelopStoreState, error) {
-	f, err := fsys.Open(ctx, InstructionsPath(p))
-	if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, vfs.ErrIsDirectory) {
-		return RawDevelopStoreState{}, nil
-	}
-	if err != nil {
+	kept, err := readInstructions(ctx, fsys, p)
+	if err != nil || kept.Instructions == nil || kept.Instructions.RawDevelop == nil {
 		return RawDevelopStoreState{}, err
 	}
-	var kept EditInstructions
-	decErr := json.NewDecoder(io.LimitReader(f, maxInstructionsBytes)).Decode(&kept)
-	_ = f.Close()
-	if decErr != nil {
-		slog.Warn("photo edits: unreadable RAW develop recipe", "path", InstructionsPath(p), "err", decErr)
-		return RawDevelopStoreState{}, nil
-	}
-	photo, err := fsys.Stat(ctx, p)
-	if err != nil {
-		return RawDevelopStoreState{}, notFound(err)
-	}
-	if photo.Size != kept.Photo.Size || !photo.ModTime.Equal(kept.Photo.ModTime) {
-		return RawDevelopStoreState{}, nil
-	}
-	if kept.RawDevelop == nil || kept.RawDevelop.Validate() != nil || kept.RawDevelop.IsIdentity() {
+	recipe := kept.Instructions.RawDevelop.Normalized()
+	if recipe.Validate() != nil || recipe.IsIdentity() {
 		return RawDevelopStoreState{}, nil
 	}
 	return RawDevelopStoreState{
-		Recipe:    kept.RawDevelop.Normalized(),
+		Recipe:    recipe,
 		HasRecipe: true,
 	}, nil
 }

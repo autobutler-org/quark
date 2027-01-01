@@ -1788,4 +1788,78 @@ func TestPhotoRawDevelop_HTTPFlow(t *testing.T) {
 	if got := h.level(t, exported.RelPath); got != accessutil.Owner.String() {
 		t.Errorf("exported copy owner = %q, want owner", got)
 	}
+
+	// 9. Saved RAW recipe surfaces in metadata and photo listing, and applies to
+	// GET /photos/export and POST /photos/export (#6028).
+	wMeta := h.do(http.MethodGet, "/api/v1/photos/metadata?relPath="+rel, "")
+	if wMeta.Code != http.StatusOK {
+		t.Fatalf("GET /photos/metadata = %d %s", wMeta.Code, wMeta.Body.String())
+	}
+	var rawMeta struct {
+		OriginalPath      string `json:"originalPath"`
+		RawDevelopVersion string `json:"rawDevelopVersion"`
+	}
+	if err := json.Unmarshal(wMeta.Body.Bytes(), &rawMeta); err != nil {
+		t.Fatal(err)
+	}
+	if rawMeta.OriginalPath != rel || rawMeta.RawDevelopVersion == "" {
+		t.Fatalf("metadata after saving RAW recipe = %+v, want originalPath=%q and non-empty rawDevelopVersion", rawMeta, rel)
+	}
+
+	wList := h.do(http.MethodGet, "/api/v1/photos", "")
+	if wList.Code != http.StatusOK {
+		t.Fatalf("GET /photos = %d %s", wList.Code, wList.Body.String())
+	}
+	var listed struct {
+		Photos []struct {
+			RelPath           string `json:"relPath"`
+			RawDevelopVersion string `json:"rawDevelopVersion"`
+		} `json:"photos"`
+	}
+	if err := json.Unmarshal(wList.Body.Bytes(), &listed); err != nil {
+		t.Fatal(err)
+	}
+	foundListed := false
+	for _, p := range listed.Photos {
+		if p.RelPath == rel {
+			foundListed = true
+			if p.RawDevelopVersion != rawMeta.RawDevelopVersion {
+				t.Fatalf("listed rawDevelopVersion = %q, want %q", p.RawDevelopVersion, rawMeta.RawDevelopVersion)
+			}
+		}
+	}
+	if !foundListed {
+		t.Fatalf("GET /photos did not include %q", rel)
+	}
+
+	wExportSaved := h.do(http.MethodGet, "/api/v1/photos/export?format=jpeg&relPath="+rel, "")
+	if wExportSaved.Code != http.StatusOK {
+		t.Fatalf("GET /photos/export with saved RAW recipe = %d %s", wExportSaved.Code, wExportSaved.Body.String())
+	}
+	gExportSaved, _ := meanGray(t, wExportSaved.Body.Bytes())
+	if gExportSaved <= gBase {
+		t.Fatalf("GET /photos/export did not apply saved RAW recipe: base=%.1f export=%.1f", gBase, gExportSaved)
+	}
+
+	wPostExport := h.do(http.MethodPost, "/api/v1/photos/export", adjustBody(t, map[string]any{
+		"photos":  []map[string]any{{"serial": "", "relPath": rel}},
+		"options": map[string]any{"format": "jpeg"},
+	}))
+	if wPostExport.Code != http.StatusOK {
+		t.Fatalf("POST /photos/export with saved RAW recipe = %d %s", wPostExport.Code, wPostExport.Body.String())
+	}
+	var postExportResp struct {
+		RelPath string `json:"relPath"`
+	}
+	if err := json.Unmarshal(wPostExport.Body.Bytes(), &postExportResp); err != nil {
+		t.Fatal(err)
+	}
+	exportedFileBytes, err := os.ReadFile(filepath.Join(h.filesDir, postExportResp.RelPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gPostExport, _ := meanGray(t, exportedFileBytes)
+	if gPostExport <= gBase {
+		t.Fatalf("POST /photos/export did not apply saved RAW recipe: base=%.1f export=%.1f", gBase, gPostExport)
+	}
 }

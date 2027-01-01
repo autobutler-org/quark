@@ -188,6 +188,18 @@ func openMontagePhoto(ctx context.Context, registry vfs.Registry, queries db.Que
 		return montagePhoto{}, err
 	}
 	if IsRawFile(src.RelPath) {
+		if recipe, recErr := SavedRawDevelop(ctx, fsys, src.RelPath); recErr == nil && recipe != nil {
+			developed, err := DevelopRawImage(DevelopRawImageParams{
+				Ctx: ctx, FS: fsys, RelPath: src.RelPath, Recipe: *recipe, MaxSide: PreviewLongEdge,
+			})
+			if err != nil {
+				if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					return montagePhoto{}, err
+				}
+				return montagePhoto{}, fmt.Errorf("%w: %s: %w", ErrUndecodable, src.RelPath, err)
+			}
+			return montagePhoto{img: developed.Image, orientation: 1, quarters: quarters}, nil
+		}
 		res, err := DecodeRaw(DecodeRawParams{Ctx: ctx, FS: fsys, RelPath: src.RelPath})
 		if err != nil {
 			if errors.Is(err, vfs.ErrNotFound) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {

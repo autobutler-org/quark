@@ -128,6 +128,9 @@ type MetadataResult struct {
 	// EditAdjustments are the adjustments an adjust save over the photo kept
 	// as its instructions (#4656), nil for a photo with none.
 	EditAdjustments *Adjustments
+	// RawDevelopVersion is the digest of a saved non-destructive RAW
+	// development recipe (#6028), empty when none is saved.
+	RawDevelopVersion string
 	// MotionVideo describes the video embedded in the photo's own file, nil
 	// for a photo with none (#3502).
 	MotionVideo *MotionVideoInfo
@@ -259,6 +262,15 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 			softErrors = append(softErrors, fmt.Errorf("read the saved adjustments of %q: %w", params.RelPath, adjErr))
 		}
 	}
+	var rawDevelopVersion string
+	if IsRawFile(params.RelPath) {
+		rawRecipe, rawErr := SavedRawDevelop(params.Ctx, fsys, params.RelPath)
+		if rawErr != nil {
+			softErrors = append(softErrors, fmt.Errorf("read the saved RAW recipe of %q: %w", params.RelPath, rawErr))
+		} else if rawRecipe != nil {
+			rawDevelopVersion = rawRecipe.Version()
+		}
+	}
 
 	return MetadataResult{
 		FileSize:           stat.size,
@@ -274,6 +286,7 @@ func Metadata(params MetadataParams) (MetadataResult, error) {
 		LivePhotoVideoPath: liveVideoPath,
 		OriginalPath:       original.Path,
 		EditAdjustments:    editAdjustments,
+		RawDevelopVersion:  rawDevelopVersion,
 		MotionVideo:        stat.motionVideo,
 		HDR:                stat.hdr,
 		Projection:         stat.projection,
