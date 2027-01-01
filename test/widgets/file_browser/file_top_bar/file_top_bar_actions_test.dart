@@ -543,23 +543,94 @@ void main() {
       expect(filesY, lessThan(folderY));
     });
 
-    testWidgets('an upload in flight cannot start another', (tester) async {
+    // #6090: an upload of 1,678 files must not hold the Upload button until
+    // the last one lands. The chip keeps the combined count and its menu keeps
+    // the sources, so a pick joins the running queue.
+    testWidgets('an upload in flight shows the combined count and still '
+        'offers every source', (tester) async {
       var files = 0;
+      var photos = 0;
       var folders = 0;
       await pumpBar(
         tester,
         onUpload: () => files++,
+        onUploadPhotos: () => photos++,
         onUploadFolder: () => folders++,
+        onCancelUpload: () {},
+        onShowProgress: () {},
+        isUploading: true,
+        uploadTotal: 1678,
+        uploadCompleted: 1676,
+      );
+
+      expect(find.text('Upload'), findsNothing);
+      expect(find.text('1676/1678'), findsOneWidget);
+
+      for (final item in ['Photos', 'Files', 'Folder']) {
+        await tester.tap(find.text('1676/1678'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(MenuItemButton, item));
+        await tester.pumpAndSettle();
+      }
+
+      expect([photos, files, folders], [1, 1, 1]);
+    });
+
+    testWidgets('while uploading the sources sit above Show progress and '
+        'Cancel upload', (tester) async {
+      await pumpBar(
+        tester,
+        onUpload: () {},
+        onUploadPhotos: () {},
+        onUploadFolder: () {},
+        onCancelUpload: () {},
+        onShowProgress: () {},
         isUploading: true,
         uploadTotal: 100,
         uploadCompleted: 12,
       );
 
-      // The chip shows progress instead of offering another upload.
-      expect(find.text('Upload'), findsNothing);
-      expect(find.text('12/100'), findsOneWidget);
-      expect(files, 0);
-      expect(folders, 0);
+      await tester.tap(find.text('12/100'));
+      await tester.pumpAndSettle();
+
+      double top(String label) =>
+          tester.getTopLeft(find.widgetWithText(MenuItemButton, label)).dy;
+      expect(top('Photos'), lessThan(top('Files')));
+      expect(top('Files'), lessThan(top('Folder')));
+      expect(top('Folder'), lessThan(top('Show progress')));
+      expect(top('Show progress'), lessThan(top('Cancel upload')));
+      expect(find.byType(Divider), findsOneWidget);
+    });
+
+    testWidgets('while uploading with one source the chip is still a menu '
+        'that adds files', (tester) async {
+      // Android / desktop-without-folder: idle, the chip uploads straight
+      // away; mid-run it has Show progress and Cancel to offer too, so Files
+      // goes in the menu with them.
+      var files = 0;
+      await pumpBar(
+        tester,
+        onUpload: () => files++,
+        onCancelUpload: () {},
+        isUploading: true,
+        uploadTotal: 3,
+        uploadCompleted: 1,
+      );
+
+      expect(
+        tester.widget(find.byKey(const ValueKey('file_top_bar_upload'))),
+        isA<QuarkBarChip>(),
+      );
+      await tester.tap(find.text('1/3'));
+      await tester.pumpAndSettle();
+      expect(
+        find.widgetWithText(MenuItemButton, 'Cancel upload'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(MenuItemButton, 'Files'));
+      await tester.pumpAndSettle();
+
+      expect(files, 1);
     });
 
     testWidgets('an upload in flight can still be cancelled', (tester) async {
@@ -580,16 +651,6 @@ void main() {
 
       await tester.tap(find.text('12/100'));
       await tester.pumpAndSettle();
-
-      // Cancel, and nothing that would start more work.
-      expect(
-        find.widgetWithText(MenuItemButton, 'Cancel upload'),
-        findsOneWidget,
-      );
-      expect(find.widgetWithText(MenuItemButton, 'Photos'), findsNothing);
-      expect(find.widgetWithText(MenuItemButton, 'Files'), findsNothing);
-      expect(find.widgetWithText(MenuItemButton, 'Folder'), findsNothing);
-
       await tester.tap(find.widgetWithText(MenuItemButton, 'Cancel upload'));
       await tester.pumpAndSettle();
 
@@ -624,13 +685,12 @@ void main() {
       expect(shown, 1);
     });
 
-    testWidgets('with no cancel handler the chip stays inert while uploading', (
+    testWidgets('with no cancel handler the menu offers only the sources', (
       tester,
     ) async {
-      var files = 0;
       await pumpBar(
         tester,
-        onUpload: () => files++,
+        onUpload: () {},
         onUploadFolder: () {},
         isUploading: true,
         uploadTotal: 100,
@@ -640,8 +700,13 @@ void main() {
       await tester.tap(find.text('12/100'));
       await tester.pumpAndSettle();
 
-      expect(find.byType(MenuItemButton), findsNothing);
-      expect(files, 0);
+      expect(find.widgetWithText(MenuItemButton, 'Files'), findsOneWidget);
+      expect(find.widgetWithText(MenuItemButton, 'Folder'), findsOneWidget);
+      expect(
+        find.widgetWithText(MenuItemButton, 'Cancel upload'),
+        findsNothing,
+      );
+      expect(find.byType(Divider), findsNothing);
     });
 
     // #3194, #4105: with several sources the chip opens one menu. Its sources
@@ -650,6 +715,8 @@ void main() {
     // its ▾ segment asks for the device.
     group('choosing a device', () {
       const choose = ValueKey('file_top_bar_upload_choose');
+      const upload = ValueKey('file_top_bar_upload');
+      const progress = ValueKey('file_top_bar_upload_progress');
       late List<String> calls;
       setUp(() => calls = []);
 
@@ -661,20 +728,24 @@ void main() {
         WidgetTester tester, {
         bool sources = true,
         bool canChooseDevice = true,
+        bool isUploading = false,
+        Size size = const Size(1400, 900),
       }) => pumpApp(
         tester,
         Center(
           child: FileTopBarUploadChip(
-            isUploading: false,
-            uploadTotal: 0,
-            uploadCompleted: 0,
+            isUploading: isUploading,
+            uploadTotal: isUploading ? 1678 : 0,
+            uploadCompleted: isUploading ? 1676 : 0,
             onUploadPressed: record('files'),
             onUploadPhotosPressed: sources ? record('photos') : null,
             onUploadFolderPressed: sources ? record('folder') : null,
+            onCancelUploadPressed: () => calls.add('cancel'),
+            onShowUploadProgressPressed: () => calls.add('progress'),
             canChooseDevice: canChooseDevice,
           ),
         ),
-        size: const Size(1400, 900),
+        size: size,
         brightness: Brightness.light,
         scaffold: true,
       );
@@ -737,6 +808,70 @@ void main() {
 
         expect(calls, ['files choosing']);
       });
+
+      // #6090: mid-run the menu is the idle one with the run's controls below
+      // it, at a phone's width as on a desktop.
+      for (final (name, size) in [
+        ('narrow', narrowViewport),
+        ('wide', wideViewport),
+      ]) {
+        testWidgets('while uploading ($name) the sources and Choose device sit '
+            'above Show progress and Cancel upload', (tester) async {
+          await pumpChip(tester, isUploading: true, size: size);
+
+          // On a phone the count moves into the chip's tooltip with the rest
+          // of the bar's words; it is still the combined count.
+          expect(
+            tester.widget<QuarkBarChip>(find.byKey(upload)).label,
+            '1676/1678',
+          );
+          await tapAndSettle(tester, find.byKey(upload));
+          expect(find.byKey(choose), findsOneWidget);
+          expect(find.byKey(progress), findsOneWidget);
+          expect(
+            tester.getTopLeft(find.byKey(choose)).dy,
+            lessThan(tester.getTopLeft(find.byKey(progress)).dy),
+          );
+          await expectTapTargetGuidelines(tester);
+
+          await tapAndSettle(tester, find.byKey(choose));
+          await tapAndSettle(
+            tester,
+            find.widgetWithText(MenuItemButton, 'Folder').last,
+          );
+          await tapAndSettle(tester, find.byKey(upload));
+          await tapAndSettle(
+            tester,
+            find.widgetWithText(MenuItemButton, 'Photos'),
+          );
+          await tapAndSettle(tester, find.byKey(upload));
+          await tapAndSettle(tester, find.byKey(progress));
+
+          expect(calls, ['folder choosing', 'photos', 'progress']);
+        });
+
+        testWidgets('while uploading ($name) with one device there is no '
+            'Choose device', (tester) async {
+          await pumpChip(
+            tester,
+            isUploading: true,
+            canChooseDevice: false,
+            size: size,
+          );
+
+          await tapAndSettle(tester, find.byKey(upload));
+          expect(find.byKey(choose), findsNothing);
+          expect(find.widgetWithText(MenuItemButton, 'Files'), findsOneWidget);
+          expect(find.byKey(progress), findsOneWidget);
+          await expectTapTargetGuidelines(tester);
+
+          await tapAndSettle(
+            tester,
+            find.widgetWithText(MenuItemButton, 'Files'),
+          );
+          expect(calls, ['files']);
+        });
+      }
 
       testWidgets('with one source and one device there is no ▾ segment', (
         tester,

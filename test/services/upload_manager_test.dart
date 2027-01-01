@@ -254,6 +254,171 @@ void main() {
     expect(result.note, 'Stopped at the first 2000 files');
   });
 
+  // #6090: Files keeps the Upload button live while an upload runs, so a
+  // second pick joins the running queue rather than waiting for it.
+  group('a pick while an upload runs', () {
+    /// A manager whose sends wait for [gate] to release them, so a test can
+    /// enqueue a second pick while the first is still in flight.
+    ({UploadManager manager, List<String> sent, Completer<void> gate}) held() {
+      final sent = <String>[];
+      final gate = Completer<void>();
+      final manager = makeManager(
+        onSend: (currentPath, selectedFiles, serial, conflict) async {
+          await gate.future;
+          sent.add(
+            '${serial ?? 'internal'}:$currentPath/'
+            '${selectedFiles.single.filename}',
+          );
+        },
+      );
+      return (manager: manager, sent: sent, gate: gate);
+    }
+
+    test('goes to the folder and device it was picked in, in the same run, '
+        'and the one report counts both picks', () async {
+      final (:manager, :sent, :gate) = held();
+      final results = <UploadBatchResult>[];
+      final sub = manager.results.listen(results.add);
+      addTearDown(sub.cancel);
+
+      manager.enqueue(
+        uploads: [for (var i = 0; i < 3; i++) upload('first$i.jpg')],
+        uploadPath: '/photos',
+      );
+      await pumpEventQueue();
+      expect(manager.isUploading, isTrue);
+      expect(manager.total, 3);
+
+      manager.enqueue(
+        uploads: [upload('second.txt'), upload('third.txt')],
+        uploadPath: '/docs',
+        serial: 'usb-1',
+      );
+      expect(manager.total, 5, reason: 'the count grows by the files added');
+
+      gate.complete();
+      while (manager.isUploading) {
+        await pumpEventQueue();
+      }
+
+      expect(results, hasLength(1), reason: 'no second run, one report');
+      expect(results.single.total, 5);
+      expect(results.single.succeeded, 5);
+      expect(sent, [
+        'internal:/photos/first0.jpg',
+        'internal:/photos/first1.jpg',
+        'internal:/photos/first2.jpg',
+        'usb-1:/docs/second.txt',
+        'usb-1:/docs/third.txt',
+      ]);
+    });
+
+    test('keeps the cap note from every pick', () async {
+      final (:manager, sent: _, :gate) = held();
+      final done = manager.results.first;
+
+      manager.enqueue(
+        uploads: [upload('a.txt')],
+        uploadPath: '',
+        note: 'Stopped at the first 2000 files',
+      );
+      await pumpEventQueue();
+      manager.enqueue(uploads: [upload('b.txt')], uploadPath: '');
+      manager.enqueue(
+        uploads: [upload('c.txt')],
+        uploadPath: '',
+        note: 'Skipped 2 folders nested deeper than 32 levels',
+      );
+      gate.complete();
+
+      expect(
+        (await done).note,
+        'Stopped at the first 2000 files; '
+        'Skipped 2 folders nested deeper than 32 levels',
+      );
+    });
+
+    test('cancel drops what the later pick had not started', () async {
+      final (:manager, :sent, :gate) = held();
+      final done = manager.results.first;
+
+      manager.enqueue(
+        uploads: [upload('a.txt'), upload('b.txt')],
+        uploadPath: '',
+      );
+      await pumpEventQueue();
+      manager.enqueue(
+        uploads: [upload('c.txt'), upload('d.txt')],
+        uploadPath: '',
+      );
+      manager.cancel();
+      gate.complete();
+
+      final result = await done;
+      expect(result.cancelled, isTrue);
+      expect(result.total, 4);
+      expect(sent, ['internal:/a.txt']);
+      expect(result.skipped, 3);
+    });
+
+    test(
+      'a "do the same" answer covers only the pick it was given in',
+      () async {
+        final asked = <(String, bool)>[];
+        final conflicts = <String, UploadConflictChoice?>{};
+        final gate = Completer<void>();
+        final manager = makeManager(
+          onSend: (currentPath, selectedFiles, serial, conflict) async {
+            await gate.future;
+            final name = selectedFiles.single.filename!;
+            if (conflict == null) throw const ApiException(409, 'upload');
+            conflicts[name] = conflict;
+          },
+        );
+        manager.conflictResolver =
+            (fileName, {required offerApplyToAll}) async {
+              asked.add((fileName, offerApplyToAll));
+              return UploadConflictAnswer(
+                choice: fileName.startsWith('first')
+                    ? UploadConflictChoice.replace
+                    : UploadConflictChoice.keepBoth,
+                applyToAll: true,
+              );
+            };
+        final done = manager.results.first;
+
+        manager.enqueue(
+          uploads: [upload('first0.jpg'), upload('first1.jpg')],
+          uploadPath: '',
+        );
+        await pumpEventQueue();
+        manager.enqueue(
+          uploads: [upload('later0.jpg'), upload('later1.jpg')],
+          uploadPath: '',
+        );
+        manager.enqueue(uploads: [upload('lone.jpg')], uploadPath: '');
+        gate.complete();
+        final result = await done;
+
+        // Asked once per pick, never carried from the first into the others. A
+        // pick of one file has no rest to stand for, so no tick box.
+        expect(asked, [
+          ('first0.jpg', true),
+          ('later0.jpg', true),
+          ('lone.jpg', false),
+        ]);
+        expect(conflicts, {
+          'first0.jpg': UploadConflictChoice.replace,
+          'first1.jpg': UploadConflictChoice.replace,
+          'later0.jpg': UploadConflictChoice.keepBoth,
+          'later1.jpg': UploadConflictChoice.keepBoth,
+          'lone.jpg': UploadConflictChoice.keepBoth,
+        });
+        expect(result.succeeded, 5);
+      },
+    );
+  });
+
   group('concurrency', () {
     test('sends several at once instead of one at a time', () async {
       var inFlight = 0;

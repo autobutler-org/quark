@@ -20,19 +20,19 @@ typedef DeviceWriteCallback = void Function({bool chooseDevice});
 /// Photos is first when it is offered: backing up the Camera Roll is the
 /// reason iOS users open `/files` (#1797).
 ///
-/// While an upload runs the chip shows progress and stays live if there is a
-/// way out: a batch failing its way through a large folder must not leave the
-/// user watching a disabled button.
-///
-/// While an upload runs its menu also offers Show progress, which opens the
-/// Jobs tab with each file's bytes, rate and time left (#3972).
+/// While an upload runs the chip shows the combined count across everything
+/// queued and stays a menu with the same sources as when idle, so more files
+/// can join the running upload rather than waiting for it to finish (#6090).
+/// Below a divider the menu offers Show progress, which opens the Jobs tab
+/// with each file's bytes, rate and time left (#3972), and Cancel upload.
 ///
 /// [canChooseDevice] lets the user pick the storage device instead of the
-/// default (#3194, #4105). With one source the chip is a [QuarkBarSplitChip]:
-/// the chip uploads to the default device and its ▾ segment to a device the
-/// user picks. With a source chooser it is a plain chip with one menu: the
-/// sources upload to the default device, and below a divider a Choose device
-/// submenu holds the same sources, each asking for the device first.
+/// default (#3194, #4105). With one source and no upload running the chip is
+/// a [QuarkBarSplitChip]: the chip uploads to the default device and its ▾
+/// segment to a device the user picks. Otherwise it is a plain chip with one
+/// menu: the sources upload to the default device, and below a divider a
+/// Choose device submenu holds the same sources, each asking for the device
+/// first.
 ///
 /// Probe keys: `file_top_bar_upload` (the chip),
 /// `file_top_bar_upload_choose` (the ▾ segment, or the Choose device
@@ -80,50 +80,6 @@ class FileTopBarUploadChip extends StatelessWidget {
     void toggle(MenuController menu) =>
         menu.isOpen ? menu.close() : menu.open();
 
-    if (isUploading) {
-      final menuItems = [
-        if (onShowProgress != null)
-          MenuItemButton(
-            key: const ValueKey('file_top_bar_upload_progress'),
-            onPressed: onShowProgress,
-            child: quarkMenuLabel(
-              leading: const Icon(QuarkIcons.pending_actions_outlined),
-              label: const Text('Show progress'),
-            ),
-          ),
-        if (onCancel != null)
-          MenuItemButton(
-            onPressed: onCancel,
-            child: quarkMenuLabel(
-              leading: const Icon(QuarkIcons.close),
-              label: const Text('Cancel upload'),
-            ),
-          ),
-      ];
-      return MenuAnchor(
-        alignmentOffset: QuarkBarIconButton.menuAnchorOffset,
-        menuChildren: menuItems,
-        builder: (context, menu, _) => QuarkBarChip(
-          key: const ValueKey('file_top_bar_upload'),
-          icon: QuarkIcons.upload_rounded,
-          label: label,
-          onPressed: menuItems.isEmpty ? null : () => toggle(menu),
-        ),
-      );
-    }
-
-    if (onUploadPhotos == null && onUploadFolder == null) {
-      return QuarkBarSplitChip(
-        key: const ValueKey('file_top_bar_upload'),
-        icon: QuarkIcons.upload_rounded,
-        label: label,
-        onPressed: onUploadPressed,
-        onSecondaryPressed: canChooseDevice
-            ? () => onUploadPressed(chooseDevice: true)
-            : null,
-      );
-    }
-
     List<Widget> sources({required bool chooseDevice}) => [
       if (onUploadPhotos != null)
         MenuItemButton(
@@ -150,6 +106,38 @@ class FileTopBarUploadChip extends StatelessWidget {
         ),
     ];
 
+    if (!isUploading && onUploadPhotos == null && onUploadFolder == null) {
+      return QuarkBarSplitChip(
+        key: const ValueKey('file_top_bar_upload'),
+        icon: QuarkIcons.upload_rounded,
+        label: label,
+        onPressed: onUploadPressed,
+        onSecondaryPressed: canChooseDevice
+            ? () => onUploadPressed(chooseDevice: true)
+            : null,
+      );
+    }
+
+    final runControls = [
+      if (isUploading && onShowProgress != null)
+        MenuItemButton(
+          key: const ValueKey('file_top_bar_upload_progress'),
+          onPressed: onShowProgress,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.pending_actions_outlined),
+            label: const Text('Show progress'),
+          ),
+        ),
+      if (isUploading && onCancel != null)
+        MenuItemButton(
+          onPressed: onCancel,
+          child: quarkMenuLabel(
+            leading: const Icon(QuarkIcons.close),
+            label: const Text('Cancel upload'),
+          ),
+        ),
+    ];
+
     return MenuAnchor(
       alignmentOffset: QuarkBarIconButton.menuAnchorOffset,
       menuChildren: [
@@ -163,6 +151,7 @@ class FileTopBarUploadChip extends StatelessWidget {
             child: const Text('Choose device'),
           ),
         ],
+        if (runControls.isNotEmpty) ...[const Divider(), ...runControls],
       ],
       builder: (context, menu, _) => QuarkBarChip(
         key: const ValueKey('file_top_bar_upload'),

@@ -1260,10 +1260,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   }
 
   Future<void> _handleUploadFolderPressed({bool chooseDevice = false}) async {
-    if (_isUploading) {
-      return;
-    }
-
     try {
       final uploads = await _controller.pickUploadFolder();
       if (uploads.isEmpty) {
@@ -1296,10 +1292,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   }
 
   Future<void> _handleUploadPhotosPressed({bool chooseDevice = false}) async {
-    if (_isUploading) {
-      return;
-    }
-
     try {
       final selectedFiles = await _controller.pickUploadPhotos();
       if (selectedFiles.isEmpty) {
@@ -1324,10 +1316,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   }
 
   Future<void> _handleUploadPressed({bool chooseDevice = false}) async {
-    if (_isUploading) {
-      return;
-    }
-
     try {
       final selectedFiles = await _controller.pickUploadFiles();
       if (selectedFiles.isEmpty) {
@@ -1358,7 +1346,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     // Drag-and-drop upload is currently web-only. The desktop_drop package
     // supports native desktop platforms too — native support can be enabled
     // here in a follow-up once it's been validated on macOS/Linux/Windows.
-    if (!kIsWeb || droppedItems.isEmpty || _isUploading) {
+    if (!kIsWeb || droppedItems.isEmpty) {
       return;
     }
 
@@ -2371,38 +2359,34 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(QuarkIcons.photo_library),
                 title: const Text('Upload photos'),
-                enabled: !_isUploading,
-                onTap: _isUploading ? null : run(_handleUploadPhotosPressed),
-                onLongPress: _isUploading
-                    ? null
-                    : choose(_handleUploadPhotosPressed),
+                onTap: run(_handleUploadPhotosPressed),
+                onLongPress: choose(_handleUploadPhotosPressed),
               ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: _isUploading
                   ? const QuarkLoader(size: 24)
                   : const Icon(QuarkIcons.upload_rounded),
-              title: Text(
-                _isUploading
-                    ? (_uploadTotal > 0
-                          ? 'Uploading $_uploadCompleted/$_uploadTotal…'
-                          : 'Uploading…')
-                    : 'Upload files',
-              ),
-              enabled: !_isUploading,
-              onTap: _isUploading ? null : run(_handleUploadPressed),
-              onLongPress: _isUploading ? null : choose(_handleUploadPressed),
+              title: const Text('Upload files'),
+              // What is picked mid-run joins the running upload (#6090).
+              subtitle: _isUploading
+                  ? Text(
+                      _uploadTotal > 0
+                          ? 'Uploading $_uploadCompleted/$_uploadTotal… — '
+                                'more files join it'
+                          : 'Uploading… — more files join it',
+                    )
+                  : null,
+              onTap: run(_handleUploadPressed),
+              onLongPress: choose(_handleUploadPressed),
             ),
             if (_controller.isFolderUploadSupported)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(QuarkIcons.drive_folder_upload_outlined),
                 title: const Text('Upload folder'),
-                enabled: !_isUploading,
-                onTap: _isUploading ? null : run(_handleUploadFolderPressed),
-                onLongPress: _isUploading
-                    ? null
-                    : choose(_handleUploadFolderPressed),
+                onTap: run(_handleUploadFolderPressed),
+                onLongPress: choose(_handleUploadFolderPressed),
               ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -2820,7 +2804,6 @@ class _FileBrowserPageState extends State<FileBrowserPage>
                     enable:
                         kIsWeb &&
                         !_isSearchMode &&
-                        !_isUploading &&
                         (ModalRoute.isCurrentOf(context) ?? true),
                     onDragEntered: (_) {
                       if (!mounted) {
