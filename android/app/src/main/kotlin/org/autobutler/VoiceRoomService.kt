@@ -1,3 +1,4 @@
+// cspell:words cloudwebrtc
 package org.autobutler
 
 import android.Manifest
@@ -78,6 +79,8 @@ object VoiceRoomChannel {
                         stop()
                         result.success(null)
                     }
+                    "audioInputs" -> result.success(audioInputs())
+                    "selectAudioInput" -> selectAudioInput(call.argument<String>("deviceId"), result)
                     "requestCameraPermission" -> requestCameraPermission(result)
                     else -> result.notImplemented()
                 }
@@ -160,10 +163,107 @@ object VoiceRoomChannel {
         status = null
         sound?.stop()
         sound = null
+        setPreferredInput(null)
         // One still starting has to reach the foreground first, or Android ends
         // the app. It ends itself then.
         service?.finish()
     }
+
+    private data class AudioInput(val id: String, val name: String, val isBluetooth: Boolean)
+
+    private fun audioInputs(): List<Map<String, Any>> {
+        val context = appContext ?: return emptyList()
+        val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val devices = manager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+        // A phone has several built-in microphones (bottom, back); offer one.
+        val builtIn = devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC && addressOf(it) == "bottom"
+        } ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        val hasSco = devices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        val listed = mutableListOf<Map<String, Any>>()
+        for (device in devices) {
+            if (device.type == AudioDeviceInfo.TYPE_BUILTIN_MIC && device.id != builtIn?.id) continue
+            if (device.type == AudioDeviceInfo.TYPE_BLE_HEADSET && hasSco) continue
+            val input = describeInput(device) ?: continue
+            if (listed.none { it["id"] == input.id }) {
+                listed.add(
+                    mapOf(
+                        "id" to input.id,
+                        "name" to input.name,
+                        "isBluetooth" to input.isBluetooth,
+                    ),
+                )
+            }
+        }
+        return listed
+    }
+
+    private fun selectAudioInput(deviceId: String?, result: MethodChannel.Result) {
+        val context = appContext
+        if (context == null) {
+            result.error("unavailable", "No context", null)
+            return
+        }
+        val target = if (deviceId == null) {
+            null
+        } else {
+            val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val match = manager.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull {
+                describeInput(it)?.id == deviceId
+            }
+            if (match == null) {
+                result.error("missing", "No such microphone", null)
+                return
+            }
+            match
+        }
+        if (setPreferredInput(target)) {
+            result.success(null)
+        } else {
+            result.error("unavailable", "Audio device module is unavailable", null)
+        }
+    }
+
+    private fun setPreferredInput(device: AudioDeviceInfo?): Boolean = try {
+        val plugin: com.cloudwebrtc.webrtc.FlutterWebRTCPlugin? =
+            com.cloudwebrtc.webrtc.FlutterWebRTCPlugin.sharedSingleton
+        val adm = plugin?.javaClass?.getMethod("getAudioDeviceModule")?.invoke(plugin)
+        if (adm == null) {
+            false
+        } else {
+            adm.javaClass.getMethod("setPreferredInputDevice", AudioDeviceInfo::class.java)
+                .invoke(adm, device)
+            true
+        }
+    } catch (e: Exception) {
+        Log.w("VoiceRoom", "Could not select audio input", e)
+        false
+    }
+
+    @SuppressLint("InlinedApi")
+    private fun describeInput(device: AudioDeviceInfo): AudioInput? {
+        val product = device.productName?.toString()?.trim().orEmpty()
+        return when (device.type) {
+            AudioDeviceInfo.TYPE_BUILTIN_MIC ->
+                AudioInput("microphone-${addressOf(device)}", "Built-in microphone", isBluetooth = false)
+            AudioDeviceInfo.TYPE_WIRED_HEADSET ->
+                AudioInput("wired-headset", "Wired headset", isBluetooth = false)
+            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE ->
+                AudioInput(
+                    if (product.isEmpty()) "usb-headset" else "usb-$product",
+                    product.ifEmpty { "USB headset" },
+                    isBluetooth = false,
+                )
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO ->
+                AudioInput("bluetooth", product.ifEmpty { "Bluetooth headset" }, isBluetooth = true)
+            AudioDeviceInfo.TYPE_BLE_HEADSET ->
+                AudioInput("ble-headset", product.ifEmpty { "Bluetooth headset" }, isBluetooth = true)
+            else -> null
+        }
+    }
+
+    private fun addressOf(device: AudioDeviceInfo): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) device.address else ""
 }
 
 /** Follows phone calls, through audio focus, and headphones while in a room. */

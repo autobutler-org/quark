@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:quark/services/chat_room_device_phone.dart';
 import 'package:quark/services/chat_room_media.dart';
 import 'package:quark/services/chat_room_media_livekit.dart';
 import 'package:quark/services/chat_room_platform_io.dart';
@@ -178,14 +179,196 @@ void main() {
           reason: '$platform',
         );
       }
+    },
+  );
+
+  test(
+    'phones list one built-in microphone and any wired or Bluetooth headset (#5988)',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const webrtc = MethodChannel('FlutterWebRTC.Method');
+      const webrtcEvents = MethodChannel('FlutterWebRTC.Event');
+      const voiceRoom = PhoneChatRoomDevice.channel;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(webrtcEvents, (_) async => null);
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        messenger.setMockMethodCallHandler(webrtc, null);
+        messenger.setMockMethodCallHandler(webrtcEvents, null);
+        messenger.setMockMethodCallHandler(voiceRoom, null);
+      });
+
+      // Native phone channel path (iOS and Android).
+      messenger.setMockMethodCallHandler(voiceRoom, (call) async {
+        if (call.method == 'audioInputs') {
+          return [
+            {
+              'id': 'microphone-bottom',
+              'name': 'Built-in microphone',
+              'isBluetooth': false,
+            },
+            {'id': 'wired-headset', 'name': 'Wired headset'},
+            {'id': 'bluetooth', 'name': 'Pixel Buds', 'isBluetooth': true},
+          ];
+        }
+        return null;
+      });
       for (final phone in const [TargetPlatform.android, TargetPlatform.iOS]) {
         debugDefaultTargetPlatformOverride = phone;
-        expect(
-          await LiveKitRoomMedia((_) {}).microphones(),
-          isEmpty,
-          reason: '$phone',
-        );
+        expect(await LiveKitRoomMedia((_) {}).microphones(), const [
+          ChatRoomMicrophone(
+            id: 'microphone-bottom',
+            name: 'Built-in microphone',
+          ),
+          ChatRoomMicrophone(id: 'wired-headset', name: 'Wired headset'),
+          ChatRoomMicrophone(
+            id: 'bluetooth',
+            name: 'Pixel Buds',
+            isBluetooth: true,
+          ),
+        ], reason: '$phone channel');
       }
+
+      // Fallback to WebRTC enumeration when the phone channel is absent:
+      // Android collapses its secondary built-in microphones, and both systems
+      // mark Bluetooth inputs.
+      messenger.setMockMethodCallHandler(voiceRoom, null);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      messenger.setMockMethodCallHandler(webrtc, (call) async {
+        if (call.method == 'getSources') {
+          return {
+            'sources': [
+              {
+                'deviceId': 'microphone-back',
+                'label': 'Built-in Microphone (back)',
+                'groupId': 'microphone',
+                'kind': 'audioinput',
+              },
+              {
+                'deviceId': 'microphone-bottom',
+                'label': 'Built-in Microphone (bottom)',
+                'groupId': 'microphone',
+                'kind': 'audioinput',
+              },
+              {
+                'deviceId': 'wired-headset',
+                'label': 'Wired Headset Microphone',
+                'groupId': 'wired-headset',
+                'kind': 'audioinput',
+              },
+              {
+                'deviceId': 'bluetooth',
+                'label': 'Pixel Buds',
+                'groupId': 'bluetooth',
+                'kind': 'audioinput',
+              },
+            ],
+          };
+        }
+        return null;
+      });
+      expect(await LiveKitRoomMedia((_) {}).microphones(), const [
+        ChatRoomMicrophone(
+          id: 'microphone-bottom',
+          name: 'Built-in microphone',
+        ),
+        ChatRoomMicrophone(
+          id: 'wired-headset',
+          name: 'Wired Headset Microphone',
+        ),
+        ChatRoomMicrophone(
+          id: 'bluetooth',
+          name: 'Pixel Buds',
+          isBluetooth: true,
+        ),
+      ]);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      messenger.setMockMethodCallHandler(webrtc, (call) async {
+        if (call.method == 'getSources') {
+          return {
+            'sources': [
+              {
+                'deviceId': 'Built-In Microphone',
+                'label': 'iPhone Microphone',
+                'groupId': 'MicrophoneBuiltIn',
+                'kind': 'audioinput',
+              },
+              {
+                'deviceId': 'AA:BB-headset',
+                'label': 'AirPods',
+                'groupId': 'BluetoothHFP',
+                'kind': 'audioinput',
+              },
+            ],
+          };
+        }
+        return null;
+      });
+      expect(await LiveKitRoomMedia((_) {}).microphones(), const [
+        ChatRoomMicrophone(
+          id: 'Built-In Microphone',
+          name: 'iPhone Microphone',
+        ),
+        ChatRoomMicrophone(
+          id: 'AA:BB-headset',
+          name: 'AirPods',
+          isBluetooth: true,
+        ),
+      ]);
+    },
+  );
+
+  test(
+    'selecting a phone microphone reaches the phone channel or WebRTC (#5988)',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const webrtc = MethodChannel('FlutterWebRTC.Method');
+      const voiceRoom = PhoneChatRoomDevice.channel;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final phoneCalls = <String?>[];
+      final webrtcCalls = <String?>[];
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        messenger.setMockMethodCallHandler(webrtc, null);
+        messenger.setMockMethodCallHandler(voiceRoom, null);
+      });
+
+      messenger.setMockMethodCallHandler(webrtc, (call) async {
+        if (call.method == 'selectAudioInput') {
+          webrtcCalls.add(
+            (call.arguments as Map<Object?, Object?>)['deviceId'] as String?,
+          );
+        }
+        return null;
+      });
+      messenger.setMockMethodCallHandler(voiceRoom, (call) async {
+        if (call.method == 'selectAudioInput') {
+          phoneCalls.add(
+            (call.arguments as Map<Object?, Object?>)['deviceId'] as String?,
+          );
+        }
+        return null;
+      });
+
+      for (final phone in const [TargetPlatform.android, TargetPlatform.iOS]) {
+        debugDefaultTargetPlatformOverride = phone;
+        await LiveKitRoomMedia.selectAudioInput('bluetooth');
+        await LiveKitRoomMedia.selectAudioInput(null);
+      }
+      expect(phoneCalls, ['bluetooth', null, 'bluetooth', null]);
+      expect(webrtcCalls, isEmpty);
+
+      // Without the phone channel (e.g. a WebRTC-only harness), Helper reaches
+      // FlutterWebRTC.Method.
+      messenger.setMockMethodCallHandler(voiceRoom, null);
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await LiveKitRoomMedia.selectAudioInput('wired-headset');
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await LiveKitRoomMedia.selectAudioInput('usb-mic');
+      expect(webrtcCalls, ['wired-headset', 'usb-mic']);
     },
   );
 }

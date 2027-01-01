@@ -499,7 +499,18 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
   void setOutput(ChatRoomOutput output) {
     if (!outputs.contains(output)) return;
     _output = output;
+    final stay = _stay;
+    final clearMic = stay != null && _conflictsWithOutput(stay, output);
+    if (clearMic) stay.microphoneId = null;
     notifyListeners();
+    if (clearMic) {
+      unawaited(
+        stay.inTurn(() async {
+          if (!_isCurrent(stay)) return;
+          await _useMicrophone(stay, stay.microphoneId);
+        }),
+      );
+    }
   }
 
   /// Everyone in the room this device is in, once [phase] is
@@ -744,7 +755,19 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
     if (stay == null || !stay.canTalk) return;
     await stay.inTurn(() async {
       if (!_isCurrent(stay)) return;
+      final beforeOutput = _output;
+      final nextOutput = _outputForMicrophone(stay, id);
+      if (nextOutput != beforeOutput) {
+        _output = nextOutput;
+        notifyListeners();
+        await _showing;
+        if (!_isCurrent(stay)) return;
+      }
       if (!await _useMicrophone(stay, id)) {
+        if (_output != beforeOutput && outputs.contains(beforeOutput)) {
+          _output = beforeOutput;
+          notifyListeners();
+        }
         return _tell(stay, Errors.voiceRoomMicrophoneSwitchFailed);
       }
       _microphone = id;
@@ -753,6 +776,45 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           ? prefs.remove(_microphoneKey)
           : prefs.setString(_microphoneKey, id));
     });
+  }
+
+  static bool _hasBluetoothHeadset(_Stay stay) =>
+      stay.microphones.any((m) => m.isBluetooth);
+
+  static bool _isBluetoothMicrophone(_Stay stay, String? id) =>
+      id != null && stay.microphones.any((m) => m.id == id && m.isBluetooth);
+
+  static bool _onlyBluetoothHeadset(_Stay stay) =>
+      _hasBluetoothHeadset(stay) &&
+      stay.microphones.where((m) => !m.isBluetooth).length <= 1;
+
+  bool _conflictsWithOutput(_Stay stay, ChatRoomOutput output) {
+    final id = stay.microphoneId;
+    if (id == null) return false;
+    final isBluetooth = _isBluetoothMicrophone(stay, id);
+    return output == ChatRoomOutput.headset
+        ? _hasBluetoothHeadset(stay) && !isBluetooth
+        : isBluetooth;
+  }
+
+  ChatRoomOutput _outputForMicrophone(_Stay stay, String? id) {
+    if (id == null) return _output;
+    if (_isBluetoothMicrophone(stay, id)) {
+      return outputs.contains(ChatRoomOutput.headset)
+          ? ChatRoomOutput.headset
+          : _output;
+    }
+    if (_output == ChatRoomOutput.headset && _onlyBluetoothHeadset(stay)) {
+      return ChatRoomOutput.speaker;
+    }
+    return _output;
+  }
+
+  void _alignOutputWithMicrophone(_Stay stay) {
+    final wanted = _outputForMicrophone(stay, stay.microphoneId);
+    if (wanted == _output) return;
+    _output = wanted;
+    notifyListeners();
   }
 
   /// Turns the camera on or off. One that doesn't start is off again, and
@@ -942,10 +1004,14 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
         stay.microphoneId = null;
         notifyListeners();
       }
+      _alignOutputWithMicrophone(stay);
       return;
     }
     final isGone = id != null && !listed.any((m) => m.id == id);
-    if (!isGone && await _useMicrophone(stay, id)) return;
+    if (!isGone && await _useMicrophone(stay, id)) {
+      _alignOutputWithMicrophone(stay);
+      return;
+    }
     if (await _useMicrophone(stay, null)) {
       if (id != null) _tell(stay, Errors.voiceRoomMicrophoneGone);
       return;
@@ -1014,6 +1080,7 @@ class ChatRoomController extends ChangeNotifier with SafeNotifier {
           _output = ChatRoomOutput.speaker;
         }
         notifyListeners();
+        if (_stay case final stay?) unawaited(_followMicrophones(stay));
     }
   }
 

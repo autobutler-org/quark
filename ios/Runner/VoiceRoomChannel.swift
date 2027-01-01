@@ -19,6 +19,9 @@ final class VoiceRoomChannel: NSObject {
   private static let headsets: Set<AVAudioSession.Port> = [
     .headphones, .headsetMic, .bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .usbAudio,
   ]
+  private static let bluetoothInputs: Set<AVAudioSession.Port> = [
+    .bluetoothHFP, .bluetoothLE,
+  ]
 
   private var channel: FlutterMethodChannel?
   private var silence: AVAudioPlayer?
@@ -37,6 +40,11 @@ final class VoiceRoomChannel: NSObject {
       case "stop":
         self?.stop()
         result(nil)
+      case "audioInputs":
+        result(Self.audioInputs())
+      case "selectAudioInput":
+        let args = call.arguments as? [String: Any]
+        Self.selectAudioInput(deviceId: args?["deviceId"] as? String, result: result)
       case "requestCameraPermission":
         Self.requestCameraPermission(result: result)
       default:
@@ -44,6 +52,36 @@ final class VoiceRoomChannel: NSObject {
       }
     }
     self.channel = channel
+  }
+
+  private static func audioInputs() -> [[String: Any]] {
+    (AVAudioSession.sharedInstance().availableInputs ?? []).map { port in
+      [
+        "id": port.uid,
+        "name": port.portName,
+        "isBluetooth": bluetoothInputs.contains(port.portType),
+      ]
+    }
+  }
+
+  private static func selectAudioInput(deviceId: String?, result: FlutterResult) {
+    let session = AVAudioSession.sharedInstance()
+    let port: AVAudioSessionPortDescription?
+    if let deviceId {
+      guard let match = session.availableInputs?.first(where: { $0.uid == deviceId }) else {
+        result(FlutterError(code: "missing", message: "No such microphone", details: nil))
+        return
+      }
+      port = match
+    } else {
+      port = nil
+    }
+    do {
+      try session.setPreferredInput(port)
+      result(nil)
+    } catch {
+      result(FlutterError(code: "failed", message: error.localizedDescription, details: nil))
+    }
   }
 
   private static func requestCameraPermission(result: @escaping FlutterResult) {
@@ -89,6 +127,7 @@ final class VoiceRoomChannel: NSObject {
     NotificationCenter.default.removeObserver(self)
     silence?.stop()
     silence = nil
+    try? AVAudioSession.sharedInstance().setPreferredInput(nil)
   }
 
   // The session tells of both from a queue of its own.

@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show IgnorePointer, Widget;
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
@@ -182,7 +183,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     if (_over) throw StateError('the voice room is closed');
     _levels = Timer.periodic(VoiceRoomConfig.levelEvery, (_) => _readLevels());
     _devices = Hardware.instance.onDeviceChange.stream.listen((_) {
-      if (_canChoose) _microphonesChanged();
+      _microphonesChanged();
       unawaited(_quietly(_camera!.devicesChanged()));
     });
   }
@@ -191,35 +192,79 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     if (!_over) _onEvent(const ChatRoomMicrophonesChanged());
   }
 
-  /// Whether the app chooses the microphone here. On Linux the plugin switches
-  /// microphones without reporting hot-plug changes, so opening the list reads
-  /// them again (#6038). A phone's moves with its sound, which is #5942's.
-  static bool get _canChoose => kIsWeb || _isDesktop;
+  static const _voiceRoomChannel = MethodChannel(
+    'org.autobutler.quark/voice_room',
+  );
 
-  /// Whether the microphone belongs to WebRTC as a whole rather than to the
-  /// stream, as it does in the Mac, Windows and Linux apps.
-  static bool get _isDesktop =>
+  static bool get _isPhone =>
       !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.macOS ||
-          defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.linux);
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   /// The id under which a Mac, Linux and Chrome list the default microphone a
   /// second time. Chrome on Windows also lists the one for calls again.
   static const _defaultId = 'default';
   static const _aliases = {'', _defaultId, 'communications'};
+  static const _bluetoothGroups = {'bluetooth', 'BluetoothHFP', 'BluetoothLE'};
 
   @override
   Future<List<ChatRoomMicrophone>> microphones() async {
-    if (!_canChoose) return const [];
+    if (_isPhone) {
+      try {
+        final inputs = await _voiceRoomChannel
+            .invokeListMethod<Map<Object?, Object?>>('audioInputs');
+        if (inputs != null) {
+          return [
+            for (final (index, input) in inputs.indexed)
+              if (input['id'] case final String id when id.isNotEmpty)
+                ChatRoomMicrophone(
+                  id: id,
+                  name: switch (input['name']) {
+                    final String name when name.isNotEmpty => name,
+                    _ => 'Microphone ${index + 1}',
+                  },
+                  isBluetooth: input['isBluetooth'] == true,
+                ),
+          ];
+        }
+      } on MissingPluginException {
+        // Tests without the phone channel fall back to WebRTC enumeration.
+      }
+    }
+    final devices = [
+      for (final device in await Hardware.instance.audioInputs())
+        if (!_aliases.contains(device.deviceId)) device,
+    ];
+    // Android lists every physical built-in microphone (`microphone-bottom`,
+    // `microphone-back`); offer one built-in microphone on a phone.
+    final builtIn = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+        ? (devices
+                  .where(
+                    (d) =>
+                        d.groupId == 'microphone' &&
+                        d.deviceId == 'microphone-bottom',
+                  )
+                  .firstOrNull ??
+              devices.where((d) => d.groupId == 'microphone').firstOrNull)
+        : null;
     return [
       for (final (index, device)
-          in (await Hardware.instance.audioInputs())
-              .where((d) => !_aliases.contains(d.deviceId))
+          in devices
+              .where(
+                (d) =>
+                    builtIn == null ||
+                    d.groupId != 'microphone' ||
+                    d.deviceId == builtIn.deviceId,
+              )
               .indexed)
         ChatRoomMicrophone(
           id: device.deviceId,
-          name: device.label.isEmpty ? 'Microphone ${index + 1}' : device.label,
+          name: builtIn != null && device.deviceId == builtIn.deviceId
+              ? 'Built-in microphone'
+              : (device.label.isEmpty
+                    ? 'Microphone ${index + 1}'
+                    : device.label),
+          isBluetooth: _isPhone && _bluetoothGroups.contains(device.groupId),
         ),
     ];
   }
@@ -227,7 +272,14 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   /// What the plugin is to be given for the microphone [id]. Throws when it
   /// isn't there, since the plugin would quietly keep another.
   Future<String?> _deviceFor(String? id) async {
-    if (!_isDesktop) return id;
+    if (kIsWeb) return id;
+    if (_isPhone) {
+      if (id == null) return null;
+      if (!(await microphones()).any((m) => m.id == id)) {
+        throw StateError('the microphone is gone');
+      }
+      return id;
+    }
     final listed = [
       for (final device in await Hardware.instance.audioInputs())
         device.deviceId,
@@ -296,6 +348,7 @@ class LiveKitRoomMedia implements ChatRoomMedia {
   Future<void> openMicrophone([String? id]) async {
     if (!await _mayRecord()) throw const ChatRoomMicrophoneDenied();
     final device = await _deviceFor(id);
+    if (_isPhone) await selectAudioInput(device);
     final track = await LocalAudioTrack.create(
       AudioCaptureOptions(deviceId: device),
     );
@@ -342,19 +395,41 @@ class LiveKitRoomMedia implements ChatRoomMedia {
     if (track == null) throw StateError('the microphone is closed');
     final device = await _deviceFor(id);
     if (device == _device && !_microphoneEnded) return;
-    await (_isDesktop ? _select(track, device) : _reopen(track, device));
+    await (kIsWeb ? _reopen(track, device) : _select(track, device));
     _device = device;
+  }
+
+  /// Selects [device] as WebRTC's microphone, or the system's default on a
+  /// phone when [device] is null (#5988).
+  ///
+  /// LiveKit turns off `flutter_webrtc`'s iOS audio-session calls, and
+  /// Android's `Helper.selectAudioInput` cannot clear a preferred input back to
+  /// null, so phones go through [_voiceRoomChannel] and fall back to
+  /// `Helper.selectAudioInput` when that channel isn't registered.
+  @visibleForTesting
+  static Future<void> selectAudioInput(String? device) async {
+    if (_isPhone) {
+      try {
+        await _voiceRoomChannel.invokeMethod<void>('selectAudioInput', {
+          'deviceId': device,
+        });
+        return;
+      } on MissingPluginException {
+        if (device == null) return;
+      }
+    }
+    if (device == null) throw StateError('there is no microphone');
+    await rtc.Helper.selectAudioInput(device);
   }
 
   /// Moves WebRTC to [device]. The stream and its encryption stay as they are,
   /// and so does whether [track] is muted.
   Future<void> _select(LocalAudioTrack track, String? device) async {
-    if (device == null) throw StateError('there is no microphone');
     final sender = track.sender!;
-    await rtc.Helper.selectAudioInput(device);
+    await selectAudioInput(device);
     // The plugin doesn't say when the microphone failed to start.
-    if (await isRecording(sender.getStats)) return;
-    if (_device case final before?) await rtc.Helper.selectAudioInput(before);
+    if (_paused || await isRecording(sender.getStats)) return;
+    if (_isPhone || _device != null) await _quietly(selectAudioInput(_device));
     throw StateError('the microphone records nothing');
   }
 

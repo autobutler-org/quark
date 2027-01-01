@@ -2832,8 +2832,8 @@ server's rules allow UDP 41911, and the Quark uses that port for voice.
 
 ### JN-CHAT-094: Choose the microphone in a voice room
 
-**Preconditions:** Ada and Ben are in `#family`'s voice room (JN-CHAT-088). Ada uses the Mac or Windows app or a
-browser, on a computer with a built-in microphone and a USB headset.
+**Preconditions:** Ada and Ben are in `#family`'s voice room (JN-CHAT-088). Ada uses any of the apps or a browser, on a
+device with a built-in microphone and a wired, USB or Bluetooth headset.
 
 **Steps:**
 
@@ -2861,8 +2861,8 @@ browser, on a computer with a built-in microphone and a USB headset.
   microphone isn't there on joining, the system default is used.
 - With one microphone the button isn't there, nor for someone who may only listen. A browser lists the microphones once
   it is allowed to use one.
-- The iPhone and Android apps use the phone's sound output and have no microphone list. On Linux the list refreshes when
-  you open it.
+- On an iPhone or Android phone, picking a Bluetooth headset for the microphone or for the sound output
+  (`room_bar_output`) moves the other with it. On Linux the list refreshes when you open it.
 - If no microphone is left at all, you are muted and told. Pressing **Muted** tries again.
 - Keys: `room_bar_microphones`, `microphone_list`, `microphone_default`, `microphone_<id>`.
 

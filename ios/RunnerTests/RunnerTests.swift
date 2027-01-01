@@ -59,6 +59,35 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(decodedReply as? Bool, true)
   }
 
+  /// VoiceRoomChannel answers `audioInputs` and `selectAudioInput` (#5988).
+  func testVoiceRoomChannelAudioInputsAndSelection() {
+    let messenger = TestBinaryMessenger()
+    VoiceRoomChannel.shared.attach(messenger: messenger)
+    let client = FlutterMethodChannel(
+      name: "org.autobutler.quark/voice_room",
+      binaryMessenger: messenger
+    )
+
+    var inputsReply: Any?
+    client.invokeMethod("audioInputs", arguments: nil) { reply in
+      inputsReply = reply
+    }
+    XCTAssertNotNil(inputsReply as? [[String: Any]])
+
+    var clearReply: Any? = "unset"
+    client.invokeMethod("selectAudioInput", arguments: ["deviceId": NSNull()]) { reply in
+      clearReply = reply
+    }
+    XCTAssertFalse(clearReply is FlutterError)
+
+    var missingReply: Any?
+    client.invokeMethod("selectAudioInput", arguments: ["deviceId": "no-such-microphone"]) {
+      reply in
+      missingReply = reply
+    }
+    XCTAssertEqual((missingReply as? FlutterError)?.code, "missing")
+  }
+
 }
 
 private final class TestBinaryMessenger: NSObject, FlutterBinaryMessenger {
