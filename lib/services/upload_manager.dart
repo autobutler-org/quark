@@ -599,7 +599,11 @@ class UploadManager extends ChangeNotifier {
           '[upload_manager.dart] ${queued.upload.name} attempt $attempt/'
           '$_maxAttempts failed: $e',
         );
-        if (attempt < _maxAttempts && !_cancelled && !_stoppedEarly) {
+        if (attempt < _maxAttempts &&
+            !_cancelled &&
+            !_stoppedEarly &&
+            e is! DriveNotConnected &&
+            e is! DriveNotResponding) {
           // Backing off rather than retrying straight away: an overloaded
           // server needs a moment, and hammering it is what caused this.
           await Future<void>.delayed(Duration(seconds: attempt));
@@ -689,7 +693,11 @@ class UploadManager extends ChangeNotifier {
         );
       }
 
-      if (attempt >= _maxAttempts || _cancelled || _stoppedEarly) {
+      if (attempt >= _maxAttempts ||
+          _cancelled ||
+          _stoppedEarly ||
+          lastError is DriveNotConnected ||
+          lastError is DriveNotResponding) {
         break;
       }
       await Future<void>.delayed(Duration(seconds: attempt));
@@ -825,6 +833,10 @@ class UploadManager extends ChangeNotifier {
           }
           return null;
         case ChunkRejected():
+          if (outcome.statusCode == 500 &&
+              outcome.message == storageDeviceNotRespondingText) {
+            throw const DriveNotResponding('upload chunk');
+          }
           throw Exception('$outcome');
       }
     }

@@ -229,6 +229,21 @@ void main() {
       expect(find.byType(SvgPicture), findsNothing);
       expect(find.text(Errors.driveNotConnected), findsOneWidget);
     });
+
+    testWidgets('says when the drive stopped responding', (tester) async {
+      await openFromFolder(
+        tester,
+        'books',
+        'books/novel.pdf',
+        serial: 'usb1',
+        statFile: (_, {serial}) async =>
+            throw const DriveNotResponding('Failed to stat file'),
+      );
+
+      expect(find.byType(PdfViewerPage), findsNothing);
+      expect(find.byType(FileViewerUnavailable), findsOneWidget);
+      expect(find.text(Errors.driveNotResponding), findsOneWidget);
+    });
   });
 
   testWidgets('a pdf waits for the Quark before showing', (tester) async {

@@ -297,8 +297,8 @@ mixin AuthenticatedService {
     if (fields != null) request.bodyFields = fields;
     final response = await authenticatedSend(request);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      await response.stream.drain<void>();
-      throw ApiException(response.statusCode, 'Failed to download file');
+      final body = await response.stream.bytesToString();
+      throwFileApiError(response.statusCode, body, 'Failed to download file');
     }
 
     var received = 0;

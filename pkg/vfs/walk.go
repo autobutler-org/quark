@@ -56,6 +56,9 @@ func walkEntries(ctx context.Context, fsys VFS, entries []FileInfo, visit WalkFu
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			if storageutil.IsDeviceIO(err) {
+				return err
+			}
 			// An unreadable subtree is skipped, not fatal.
 			continue
 		}

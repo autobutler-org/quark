@@ -23,6 +23,20 @@ func IsNoSpace(err error) bool {
 	return errors.Is(err, syscall.ENOSPC)
 }
 
+// ErrDeviceIO is the client-facing message for a storage device I/O failure,
+// used in place of the OS error so host paths never leave the server (#5953).
+var ErrDeviceIO = errors.New("storage device not responding")
+
+// IsDeviceIO reports whether err indicates a device-level I/O failure: EIO
+// (an unresponsive drive or unreadable block), ENODEV, or ENXIO (a device the
+// kernel took offline while its mount remained).
+func IsDeviceIO(err error) bool {
+	return errors.Is(err, syscall.EIO) ||
+		errors.Is(err, syscall.ENODEV) ||
+		errors.Is(err, syscall.ENXIO) ||
+		errors.Is(err, ErrDeviceIO)
+}
+
 func getServiceDataDir() string {
 	return "/var/lib/quark/data"
 }

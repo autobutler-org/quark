@@ -3,6 +3,7 @@ import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/connection_error.dart';
+import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -42,15 +43,38 @@ class FolderRouteErrorState extends StatelessWidget {
         onManageHosts: onManageHosts,
       );
     }
-    final requestError = error is FilesRequestException ? error : null;
-    final isMissingFolder = requestError?.statusCode == 404;
-    final isUnauthorized =
-        requestError?.statusCode == 401 || requestError?.statusCode == 403;
     final normalizedPath = normalizePath(currentPath);
     final routeLabel = normalizedPath.isEmpty
         ? AppRoutes.files
         : AppRoutes.filesPath(normalizedPath);
     final parent = parentPath(normalizedPath);
+    final actions = Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 12,
+      runSpacing: 12,
+      children: [
+        FilledButton(onPressed: onRetry, child: const Text('Retry')),
+        if (parent.isNotEmpty)
+          OutlinedButton(
+            onPressed: () => onOpenPath(parent),
+            child: const Text('Go to parent'),
+          ),
+        OutlinedButton(onPressed: onGoHome, child: const Text('Go to /files')),
+      ],
+    );
+
+    if (error is DriveNotConnected || error is DriveNotResponding) {
+      return EmptyStateWidget(
+        icon: QuarkIcons.usb_outlined,
+        headline: Errors.message(error, 'open the folder'),
+        action: actions,
+      );
+    }
+
+    final requestError = error is FilesRequestException ? error : null;
+    final isMissingFolder = requestError?.statusCode == 404;
+    final isUnauthorized =
+        requestError?.statusCode == 401 || requestError?.statusCode == 403;
 
     return EmptyStateWidget(
       icon: isUnauthorized
@@ -68,23 +92,7 @@ class FolderRouteErrorState extends StatelessWidget {
           : isMissingFolder
           ? 'The folder at $routeLabel is unavailable. Retry, move up a level, or return to /files.'
           : 'Files could not load $routeLabel. Retry, move up a level, or return to /files.',
-      action: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 12,
-        runSpacing: 12,
-        children: [
-          FilledButton(onPressed: onRetry, child: const Text('Retry')),
-          if (parent.isNotEmpty)
-            OutlinedButton(
-              onPressed: () => onOpenPath(parent),
-              child: const Text('Go to parent'),
-            ),
-          OutlinedButton(
-            onPressed: onGoHome,
-            child: const Text('Go to /files'),
-          ),
-        ],
-      ),
+      action: actions,
     );
   }
 }

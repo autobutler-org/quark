@@ -40,7 +40,7 @@ class FileViewerUnavailable extends StatelessWidget {
       onClose: onClose,
       hasDownloadAction: true,
       body: EmptyStateWidget(
-        icon: error is DriveNotConnected
+        icon: error is DriveNotConnected || error is DriveNotResponding
             ? QuarkIcons.usb_outlined
             : QuarkIcons.error_outline,
         headline: Errors.message(error, 'open the file'),

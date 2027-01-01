@@ -583,6 +583,24 @@ void main() {
   // says in plain words, rather than a bare 404.
   group('unplugged drive', () {
     final reads = <String, Future<Object?> Function()>{
+      'createFolder': () =>
+          FilesService.createFolder('Photos', '2026', serial: 'usb1'),
+      'getFiles': () => FilesService.getFiles('Photos', serials: ['usb1']),
+      'deleteFile': () =>
+          FilesService.deleteFile('Photos', 'a.jpg', deviceSerial: 'usb1'),
+      'deleteFiles': () => FilesService.deleteFiles(
+        ['a.jpg'],
+        rootDir: 'Photos',
+        deviceSerial: 'usb1',
+      ),
+      'moveFile': () => FilesService.moveFile(
+        'Photos/a.jpg',
+        'Photos/b.jpg',
+        oldDeviceSerial: 'usb1',
+        newDeviceSerial: 'usb1',
+      ),
+      'uploadBytes': () =>
+          FilesService.uploadBytes('Photos', 'a.jpg', [1, 2], serial: 'usb1'),
       'downloadFileBytes': () =>
           FilesService.downloadFileBytes('books/novel.pdf', serial: 'usb1'),
       'downloadOriginalBytes': () =>
@@ -628,5 +646,60 @@ void main() {
         contains('no longer there'),
       );
     });
+  });
+
+  // #5953: a drive that stops answering while still mounted fails with 500
+  // "storage device not responding", which maps to [DriveNotResponding] and
+  // [Errors.driveNotResponding] rather than "Your Quark ran into a problem."
+  group('drive not responding', () {
+    final operations = <String, Future<Object?> Function()>{
+      'createFolder': () =>
+          FilesService.createFolder('Photos', '2026', serial: 'usb1'),
+      'getFiles': () => FilesService.getFiles('Photos', serials: ['usb1']),
+      'statFile': () =>
+          FilesService.statFile('books/novel.pdf', serial: 'usb1'),
+      'downloadFileBytes': () =>
+          FilesService.downloadFileBytes('books/novel.pdf', serial: 'usb1'),
+      'downloadOriginalBytes': () =>
+          FilesService.downloadOriginalBytes('books/novel.pdf', serial: 'usb1'),
+      'readRange': () => CodeViewerService.readRange(
+        'books/notes.txt',
+        start: 0,
+        length: 16,
+        serial: 'usb1',
+      ),
+      'uploadBytes': () =>
+          FilesService.uploadBytes('Photos', 'a.jpg', [1, 2], serial: 'usb1'),
+      'moveFile': () => FilesService.moveFile(
+        'Photos/a.jpg',
+        'Photos/b.jpg',
+        oldDeviceSerial: 'usb1',
+        newDeviceSerial: 'usb1',
+      ),
+      'deleteFile': () =>
+          FilesService.deleteFile('Photos', 'a.jpg', deviceSerial: 'usb1'),
+      'deleteFiles': () => FilesService.deleteFiles(
+        ['a.jpg'],
+        rootDir: 'Photos',
+        deviceSerial: 'usb1',
+      ),
+    };
+
+    for (final MapEntry(key: name, value: op) in operations.entries) {
+      test('$name says the drive stopped responding', () async {
+        answer(500, {
+          'error': 'storage device not responding',
+          if (name == 'uploadBytes') 'landed': <String>[],
+        });
+
+        final error = await op().then<Object?>((_) => null, onError: (e) => e);
+
+        expect(error, isA<DriveNotResponding>());
+        expect(
+          Errors.message(error, 'create the folder'),
+          Errors.driveNotResponding,
+        );
+      });
+    }
   });
 }

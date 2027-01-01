@@ -101,6 +101,9 @@ type OpenVFSDownloadResult struct {
 // OpenVFSDownload resolves a download through the VFS layer.
 func OpenVFSDownload(params OpenVFSDownloadParams) (OpenVFSDownloadResult, error) {
 	fi, err := params.FS.Stat(params.Ctx, params.FilePath)
+	if storageutil.IsDeviceIO(err) {
+		return OpenVFSDownloadResult{}, err
+	}
 	if err != nil {
 		return OpenVFSDownloadResult{}, notFound(err)
 	}
@@ -130,6 +133,9 @@ func OpenVFSDownload(params OpenVFSDownloadParams) (OpenVFSDownloadResult, error
 			return result, nil
 		}
 		f, err := params.FS.Open(params.Ctx, params.FilePath)
+		if storageutil.IsDeviceIO(err) {
+			return OpenVFSDownloadResult{}, err
+		}
 		if err != nil {
 			return OpenVFSDownloadResult{}, notFound(err)
 		}
@@ -328,6 +334,9 @@ type OpenStrippedResult struct {
 // caller asked to remove.
 func OpenStripped(params OpenStrippedParams) (OpenStrippedResult, error) {
 	f, err := params.FS.Open(params.Ctx, params.FilePath)
+	if storageutil.IsDeviceIO(err) {
+		return OpenStrippedResult{}, err
+	}
 	if err != nil {
 		return OpenStrippedResult{}, notFound(err)
 	}

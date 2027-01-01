@@ -216,6 +216,7 @@ void main() {
     const ApiException(413),
     const ApiException(507),
     const DriveNotConnected(),
+    const DriveNotResponding(),
     const UnauthorizedException(),
   ]) {
     test('$error is not retried and stays until the user saves', () async {

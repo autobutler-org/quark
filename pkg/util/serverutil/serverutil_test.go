@@ -1,10 +1,14 @@
 package serverutil_test
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -242,5 +246,42 @@ func TestWrapApiRoute_ErrorNamingItsStatus(t *testing.T) {
 	}
 	if want := `{"error":"search: not supported on this backend yet"}`; w.Body.String() != want {
 		t.Errorf("body = %s, want %s", w.Body.String(), want)
+	}
+}
+
+func TestWrapApiRoute_DeviceIOErrorRedactsHostPathAndLogs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	prev := slog.Default()
+	var logs bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	const hostPath = "/run/media/quark/sandisk/quark/data/files/Photos/2026"
+	for _, errno := range []syscall.Errno{syscall.EIO, syscall.ENODEV, syscall.ENXIO} {
+		logs.Reset()
+		engine := gin.New()
+		engine.POST("/folder", serverutil.WrapApiRoute(func(_ *gin.Context) *serverutil.Response {
+			// Even when a handler wrapped the error in NotFound, a device I/O
+			// failure answers 500 with the stable message.
+			return serverutil.NotFound(&os.PathError{Op: "stat", Path: hostPath, Err: errno})
+		}))
+
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/folder?token=secret", nil)
+		engine.ServeHTTP(w, req)
+
+		if w.Code != http.StatusInternalServerError {
+			t.Errorf("%v: status = %d, want 500", errno, w.Code)
+		}
+		if want := `{"error":"storage device not responding"}`; w.Body.String() != want {
+			t.Errorf("%v: body = %s, want %s", errno, w.Body.String(), want)
+		}
+		logged := logs.String()
+		if !strings.Contains(logged, hostPath) || !strings.Contains(logged, errno.Error()) {
+			t.Errorf("%v: log = %q, want host path and OS error", errno, logged)
+		}
+		if strings.Contains(logged, "secret") {
+			t.Errorf("%v: log leaked query token: %q", errno, logged)
+		}
 	}
 }

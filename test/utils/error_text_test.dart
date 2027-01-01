@@ -22,6 +22,24 @@ void main() {
     expect(sanitized, isNot(contains('SocketException')));
     expect(sanitized, isNot(contains('errno')));
 
+    expect(
+      isDeviceIoRefusal(500, '{"error":"storage device not responding"}'),
+      isTrue,
+    );
+    expect(isDeviceIoRefusal(500, '{"error":"other"}'), isFalse);
+    expect(
+      isDeviceIoRefusal(404, '{"error":"storage device not responding"}'),
+      isFalse,
+    );
+    expect(
+      () => throwFileApiError(
+        500,
+        '{"error":"storage device not responding"}',
+        'create folder',
+      ),
+      throwsA(isA<DriveNotResponding>()),
+    );
+
     final cases = <(Object?, String, Matcher)>[
       (
         http.ClientException('Connection refused'),
@@ -39,6 +57,16 @@ void main() {
         const ApiException(500),
         'save the document',
         equals('Your Quark ran into a problem. Try again.'),
+      ),
+      (
+        const DriveNotConnected('stat'),
+        'open the file',
+        equals(Errors.driveNotConnected),
+      ),
+      (
+        const DriveNotResponding('mkdir'),
+        'create the folder',
+        equals(Errors.driveNotResponding),
       ),
       (
         const ApiException(401),

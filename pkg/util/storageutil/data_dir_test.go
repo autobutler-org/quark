@@ -1,9 +1,11 @@
 package storageutil_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -96,5 +98,31 @@ func TestValidateDataDirRefusesAForeignDirectory(t *testing.T) {
 	t.Setenv(storageutil.DataDirEnvVar, "")
 	if err := storageutil.ValidateDataDir(); err != nil {
 		t.Errorf("unset: %v", err)
+	}
+}
+
+func TestIsDeviceIO(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{
+		syscall.EIO,
+		syscall.ENODEV,
+		syscall.ENXIO,
+		storageutil.ErrDeviceIO,
+		&os.PathError{Op: "stat", Path: "/run/media/quark/usb/file", Err: syscall.EIO},
+		fmt.Errorf("wrapped: %w", syscall.ENXIO),
+	} {
+		if !storageutil.IsDeviceIO(err) {
+			t.Errorf("IsDeviceIO(%v) = false, want true", err)
+		}
+	}
+	for _, err := range []error{
+		nil,
+		os.ErrNotExist,
+		syscall.ENOSPC,
+		syscall.EACCES,
+	} {
+		if storageutil.IsDeviceIO(err) {
+			t.Errorf("IsDeviceIO(%v) = true, want false", err)
+		}
 	}
 }

@@ -96,6 +96,9 @@ func (v *StorageServiceVFS) List(ctx context.Context, path string, filter *ListF
 			if ctx != nil && ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if storageutil.IsDeviceIO(err) {
+				return nil, err
+			}
 			continue
 		}
 		sawListing = true

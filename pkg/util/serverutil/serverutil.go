@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/autobutler-org/quark/pkg/util/storageutil"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/gin-gonic/gin"
 )
@@ -391,6 +393,26 @@ func Recovery(out io.Writer) gin.HandlerFunc {
 	return gin.RecoveryWithWriter(redactingWriter{out: out})
 }
 
+// SanitizeError logs err on the server and returns true with
+// [storageutil.ErrDeviceIO] when err is a storage device I/O failure (#5953),
+// so host paths and OS error strings never reach the client. Any other error
+// comes back unchanged with false.
+func SanitizeError(c *gin.Context, err error) (bool, error) {
+	if !storageutil.IsDeviceIO(err) {
+		return false, err
+	}
+	attrs := []any{"err", err}
+	if c != nil && c.Request != nil {
+		reqPath := redactQuery(c.Request.RequestURI)
+		if reqPath == "" && c.Request.URL != nil {
+			reqPath = redactQuery(c.Request.URL.String())
+		}
+		attrs = []any{"method", c.Request.Method, "path", reqPath, "err", err}
+	}
+	slog.Error("storage: device I/O error", attrs...)
+	return true, storageutil.ErrDeviceIO
+}
+
 func WrapApiRoute(handler func(c *gin.Context) *Response) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		resp := handler(c)
@@ -410,6 +432,10 @@ func WrapApiRoute(handler func(c *gin.Context) *Response) gin.HandlerFunc {
 		// handler 4xx statuses (e.g. Conflict or NotFound) are preserved even
 		// when wrapping a sentinel with a different default.
 		if resp.Error != nil {
+			if ok, sanitized := SanitizeError(c, resp.Error); ok {
+				resp.StatusCode = http.StatusInternalServerError
+				resp.Error = sanitized
+			}
 			if he, ok := errors.AsType[huma.HeadersError](resp.Error); ok {
 				for k, values := range he.GetHeaders() {
 					for _, v := range values {
