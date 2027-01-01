@@ -11,7 +11,7 @@ import 'package:quark/widgets/music/music_shortcuts_dialog.dart';
 /// S toggles shuffle, R cycles repeat, and ? opens [MusicShortcutsDialog].
 ///
 /// Uses a [FocusScope] with `traversalEdgeBehavior: parentScope` so Tab still
-/// moves on to the mini player bar while unfocusing a text field (such as
+/// moves on to the mini player bar while leaving a text field (such as
 /// Music search) returns focus here. Never fires while typing in an
 /// [EditableText], while a dialog, sheet, popup menu, `MenuAnchor`, or drawer
 /// is open, or when a focused button can activate on Space (preventing a
@@ -66,7 +66,7 @@ class _MusicKeyboardShortcutsState extends State<MusicKeyboardShortcuts> {
     return false;
   }
 
-  static bool _hasFocusedActivatable(BuildContext? focusContext) {
+  static bool _hasFocusedControl(BuildContext? focusContext) {
     if (focusContext == null) return false;
     final activate = Actions.maybeFind<ActivateIntent>(focusContext);
     if (activate != null && activate.isEnabled(const ActivateIntent())) {
@@ -113,8 +113,7 @@ class _MusicKeyboardShortcutsState extends State<MusicKeyboardShortcuts> {
     switch (event.logicalKey) {
       case LogicalKeyboardKey.space:
         if (shift) return KeyEventResult.ignored;
-        if (primaryFocus != _scopeNode &&
-            _hasFocusedActivatable(focusContext)) {
+        if (primaryFocus != _scopeNode && _hasFocusedControl(focusContext)) {
           return KeyEventResult.ignored;
         }
         // A held Space would otherwise flicker between play and pause.

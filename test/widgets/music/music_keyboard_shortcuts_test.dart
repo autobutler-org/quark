@@ -540,7 +540,7 @@ void main() {
 
   group('Music pages, typing rules, and isolation (#6087)', () {
     testWidgets(
-      'MusicPage answers shortcuts when loaded, ignores them while typing in search or dialogs, and resumes after unfocusing',
+      'MusicPage answers shortcuts when loaded, ignores them while typing in search or dialogs, and resumes after leaving focus',
       (tester) async {
         final setup = makePlayer(tester, canAutoplay: true);
         // Load a track into the engine so play/pause and seek act on it.
