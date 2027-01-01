@@ -77,6 +77,8 @@ android:
   - *flutter
   - android/**
   - scripts/check-android-foss.bash
+  # VaultAutofillVectorsTest.kt reads the shared autofill vectors.
+  - test/testdata/vault_autofill_vectors.json
 # test.yml's test-probe-android: Android debug APK + emulator launch smoke test (#2065).
 probe_android:
   - *flutter
@@ -113,6 +115,9 @@ ios:
   - *flutter
   - ios/**
   - scripts/ios-ci-signing.bash
+  - scripts/test-ios-native.bash
+  # VaultAutofillReaderTests.swift reads the shared autofill vectors.
+  - test/testdata/vault_autofill_vectors.json
 macos:
   - *flutter
   - macos/**

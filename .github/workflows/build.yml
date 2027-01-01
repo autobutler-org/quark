@@ -160,6 +160,9 @@ jobs:
       - name: Build [android]
         run: |
           make build/frontend/android
+      - name: Test [android]
+        run: |
+          make test/unit/frontend/android
       # Saved on main only, like the Flutter SDK in .github/actions/setup-flutter: this
       # cache is 3 GB, and a copy saved on any other ref is one only that ref can restore.
       - name: Save Gradle caches
@@ -395,6 +398,9 @@ jobs:
             echo "::error file=ios/Podfile.lock::Podfile.lock is stale. Run 'gmake tidy/flutter' on macOS and commit ios/Podfile.lock."
             exit 1
           fi
+      - name: Test [ios]
+        run: |
+          make test/unit/frontend/ios
       - name: Upload artifact
         if: steps.signing.outputs.available == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
