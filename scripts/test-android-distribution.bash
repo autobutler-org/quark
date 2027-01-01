@@ -1204,7 +1204,7 @@ m_job = re.search(r"(?ms)^  publish-fdroid-repo:\n(.*?)(?=^  [a-zA-Z0-9_-]+:|\Z)
 assert m_job, "missing publish-fdroid-repo job in release-android.yml"
 job_block = m_job.group(1)
 assert re.search(r"^\s*needs:\s*attach-android-apk\s*$", job_block, re.M), "publish-fdroid-repo must need attach-android-apk"
-assert "inputs.upload && inputs.release_tag != '' && vars.FDROID_REPO_ENABLED == 'true'" in job_block, "missing FDROID_REPO_ENABLED guard"
+assert "(inputs.upload || inputs.distribute_only) && inputs.release_tag != '' && vars.FDROID_REPO_ENABLED == 'true'" in job_block, "missing FDROID_REPO_ENABLED guard"
 assert "runs-on: ubuntu-latest" in job_block, "publish-fdroid-repo must run on ubuntu-latest"
 assert "fdroidserver" in job_block, "publish-fdroid-repo must install fdroidserver"
 assert "name: android-play-universal-apk" in job_block, "publish-fdroid-repo must download android-play-universal-apk"
