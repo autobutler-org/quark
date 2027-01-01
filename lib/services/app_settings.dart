@@ -417,9 +417,13 @@ class AppSettings {
   /// Whether the app shows its bundled samples instead of a Quark (#5668).
   ///
   /// While it is on, [activeHostEntry], [sessionToken] and [username] are the
-  /// demo Quark's (`demo_quark.dart`). The saved Quarks and their sessions
-  /// are neither read nor changed, and come back when it is turned off.
+  /// demo Quark's (`demo_quark.dart`). The saved Quarks, their sessions and
+  /// stored preferences are neither read for the demo account nor changed, and
+  /// prior in-memory settings return when it is turned off.
   final ValueNotifier<bool> demoMode = ValueNotifier(false);
+
+  _DemoSettingsSnapshot? _preDemoSnapshot;
+  final Map<String, Object?> _demoPrefs = {};
 
   static final HostEntry _demoHost = HostEntry(
     name: demoHostName,
@@ -494,6 +498,7 @@ class AppSettings {
   Future<void> setDrawerOrder(Iterable<String> names) async {
     final next = List<String>.unmodifiable(names);
     if (!listEquals(drawerOrder.value, next)) drawerOrder.value = next;
+    if (demoMode.value) return;
     await _savePersonalSetting(_drawerOrderKey, next);
   }
 
@@ -591,6 +596,7 @@ class AppSettings {
   Future<void> setLandingApp(String? appId) async {
     final next = appId != null && appId.isNotEmpty ? appId : null;
     if (landingApp.value != next) landingApp.value = next;
+    if (demoMode.value) return;
     final host = activeHost;
     final user = username;
     if (host == null || user == null) return;
@@ -632,6 +638,7 @@ class AppSettings {
   Future<void> setPinnedApps(Iterable<String> appIds) async {
     final next = _normalizePinnedApps(appIds);
     if (!listEquals(pinnedApps.value, next)) pinnedApps.value = next;
+    if (demoMode.value) return;
     final host = activeHost;
     final user = username;
     if (host == null || user == null) return;
@@ -932,57 +939,56 @@ class AppSettings {
   /// asked to re-accept for the Quark they're already using.
   static const _legacyAcceptedTermsKey = 'hasAcceptedTerms';
 
-  Future<void> load() async {
-    _prefs = await SharedPreferences.getInstance();
-    highContrast.value = _prefs!.getBool(_highContrastKey) ?? false;
-    leftHanded.value = _prefs!.getBool(_leftHandedKey) ?? false;
+  void _restoreDeviceSettings() {
+    final prefs = _prefs;
+    if (prefs == null) return;
+    highContrast.value = prefs.getBool(_highContrastKey) ?? false;
+    leftHanded.value = prefs.getBool(_leftHandedKey) ?? false;
     replayGainMode.value =
-        ReplayGainMode.parse(_prefs!.getString(_replayGainModeKey)) ??
+        ReplayGainMode.parse(prefs.getString(_replayGainModeKey)) ??
         ReplayGainMode.off;
     longAudioSpeed.value = clampLongAudioSpeed(
-      _prefs!.getDouble(_longAudioSpeedKey) ?? 1.0,
+      prefs.getDouble(_longAudioSpeedKey) ?? 1.0,
     );
-    final voiceSpeed = _prefs!.getDouble(_chatVoiceSpeedKey);
+    final voiceSpeed = prefs.getDouble(_chatVoiceSpeedKey);
     chatVoiceSpeed.value = chatVoiceSpeeds.contains(voiceSpeed)
         ? voiceSpeed!
         : 1.0;
     readAloudSpeed.value = ReadAloudConfig.clampSpeed(
-      _prefs!.getDouble(_readAloudSpeedKey) ?? ReadAloudConfig.defaultSpeed,
+      prefs.getDouble(_readAloudSpeedKey) ?? ReadAloudConfig.defaultSpeed,
     );
-    final previewBytes = _prefs!.getInt(_photoPreviewCacheBytesKey);
+    final previewBytes = prefs.getInt(_photoPreviewCacheBytesKey);
     photoPreviewCacheBytes.value =
         PhotoDiskCacheConfig.previewBudgetChoices.contains(previewBytes)
         ? previewBytes!
         : PhotoDiskCacheConfig.defaultPreviewBudgetBytes;
-    final calendarViewRaw = _prefs!.getString(_defaultCalendarViewKey);
+    final calendarViewRaw = prefs.getString(_defaultCalendarViewKey);
     defaultCalendarView.value = CalendarView.values
         .where((view) => view.slug == calendarViewRaw)
         .firstOrNull;
 
-    final sortFieldRaw = _prefs!.getString(_photoSortFieldKey);
+    final sortFieldRaw = prefs.getString(_photoSortFieldKey);
     photoSortField.value = PhotoSortField.values.firstWhere(
       (f) => f.apiValue == sortFieldRaw,
       orElse: () => PhotoSortField.taken,
     );
-    final sortOrderRaw = _prefs!.getString(_photoSortOrderKey);
+    final sortOrderRaw = prefs.getString(_photoSortOrderKey);
     photoSortOrder.value = PhotoSortOrder.values.firstWhere(
       (o) => o.apiValue == sortOrderRaw,
       orElse: () => PhotoSortOrder.desc,
     );
 
-    stackPhotos.value = _prefs!.getBool(_stackPhotosKey) ?? true;
+    stackPhotos.value = prefs.getBool(_stackPhotosKey) ?? true;
     unstackedPhotoStacks.value = {
-      ...?_prefs!.getStringList(_unstackedPhotoStacksKey),
+      ...?prefs.getStringList(_unstackedPhotoStacksKey),
     };
-    customOrderAlbums.value = {
-      ...?_prefs!.getStringList(_customOrderAlbumsKey),
-    };
+    customOrderAlbums.value = {...?prefs.getStringList(_customOrderAlbumsKey)};
     photoStackPicks.value = {
-      for (final entry in _prefs!.getStringList(_photoStackPicksKey) ?? [])
+      for (final entry in prefs.getStringList(_photoStackPicksKey) ?? [])
         if (entry.split('\t') case [final stack, final pick]) stack: pick,
     };
 
-    final albumSortRaw = _prefs!.getString(_albumSortKey);
+    final albumSortRaw = prefs.getString(_albumSortKey);
     albumSort.value = AlbumSort.values.firstWhere(
       (s) => s.id == albumSortRaw,
       orElse: () => AlbumSort.nameAsc,
@@ -990,17 +996,24 @@ class AppSettings {
 
     // A name this build does not know means the list was written by another
     // build; the default is safer than half of someone else's choice.
-    final columnsRaw = _prefs!.getStringList(_fileListColumnsKey);
+    final columnsRaw = prefs.getStringList(_fileListColumnsKey);
     final columnsByName = FileListColumn.values.asNameMap();
     fileListColumns.value =
         columnsRaw == null || !columnsRaw.every(columnsByName.containsKey)
         ? defaultFileListColumns
         : {for (final name in columnsRaw) columnsByName[name]!};
     drawerMoreAppsExpanded.value =
-        _prefs!.getBool(_drawerMoreAppsExpandedKey) ?? false;
+        prefs.getBool(_drawerMoreAppsExpandedKey) ?? false;
     fileBrowserViewMode.value = FileBrowserViewMode.parse(
-      _prefs!.getString(_fileBrowserViewModeKey),
+      prefs.getString(_fileBrowserViewModeKey),
     );
+  }
+
+  Future<void> load() async {
+    _prefs = await SharedPreferences.getInstance();
+    _preDemoSnapshot = null;
+    _demoPrefs.clear();
+    _restoreDeviceSettings();
 
     final hostsJson = _prefs!.getString('hosts') ?? '[]';
     try {
@@ -1158,6 +1171,7 @@ class AppSettings {
   /// does nothing once every item has moved, and tries again on the next
   /// launch when one did not.
   Future<void> keepSignInReadableWhileLocked() async {
+    if (demoMode.value) return;
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
     if (_prefs?.getBool(_signInMovedKey) ?? false) return;
     final moved = await moveSignInItems([
@@ -1263,7 +1277,7 @@ class AppSettings {
   void _restorePersonalSettings() {
     final host = activeHost;
     final user = username;
-    final slot = host == null || user == null
+    final slot = demoMode.value || host == null || user == null
         ? null
         : _personalSettings[_hostKey(host)]?[user];
     Object? read(String key) => slot?[key] ?? _prefs?.get(key);
@@ -1308,7 +1322,7 @@ class AppSettings {
     musicEqualizer.value = EqualizerSettings.fromJson(
       slot?[_musicEqualizerKey],
     );
-    if (slot != null || host == null || user == null) return;
+    if (demoMode.value || slot != null || host == null || user == null) return;
     (_personalSettings[_hostKey(host)] ??= {})[user] = {
       _themeModeKey: themeMode.value.name,
       _refreshIntervalKey: refreshInterval.value,
@@ -1325,14 +1339,16 @@ class AppSettings {
   /// Quark with no username stored has no slot; the device-wide value its
   /// setter also writes is what stands.
   Future<void> _savePersonalSetting(String key, Object value) async {
+    if (demoMode.value) return;
     final host = activeHost;
     final user = username;
-    if (host == null || user == null) return;
+    if (host == null || user == null || host == demoHostAddress) return;
     ((_personalSettings[_hostKey(host)] ??= {})[user] ??= {})[key] = value;
     await _persistPersonalSettings();
   }
 
   Future<void> _persistPersonalSettings() async {
+    if (demoMode.value) return;
     await _prefs?.setString(
       _personalSettingsKey,
       jsonEncode(_personalSettings),
@@ -1345,6 +1361,7 @@ class AppSettings {
   }) {
     if (username.isEmpty) return null;
     final host = hostAddress ?? activeHost ?? apiBaseUrl;
+    if (host == demoHostAddress) return null;
     return _keyedAccounts[_hostKey(host)]?[username];
   }
 
@@ -1367,8 +1384,11 @@ class AppSettings {
     bool recovery = false,
     String? hostAddress,
   }) async {
+    if (demoMode.value) return;
     if (username.isEmpty || (!auth && !recovery)) return;
-    final hostKey = _hostKey(hostAddress ?? activeHost ?? apiBaseUrl);
+    final host = hostAddress ?? activeHost ?? apiBaseUrl;
+    if (host == demoHostAddress) return;
+    final hostKey = _hostKey(host);
     final prev = _keyedAccounts[hostKey]?[username];
     final nextAuth = (prev?.auth ?? false) || auth;
     final nextRecovery = (prev?.recovery ?? false) || recovery;
@@ -1385,6 +1405,7 @@ class AppSettings {
   }
 
   Future<void> _persistKeyedAccounts() async {
+    if (demoMode.value) return;
     await _prefs?.setString(
       _keyedAccountsKey,
       jsonEncode({
@@ -1491,12 +1512,13 @@ class AppSettings {
   /// (#2773). After a change of host only the old host's cache is put back.
   Future<void> Function() snapshotThemeColor() {
     final host = activeHost;
-    final key = host == null ? null : _hostKey(host);
+    final inDemo = demoMode.value || host == demoHostAddress;
+    final key = inDemo || host == null ? null : _hostKey(host);
     final user = _userThemeColor.value;
     final quark = _quarkThemeColor.value;
-    final cached = _themeColors[key];
+    final cached = key == null ? null : _themeColors[key];
     return () async {
-      if (key != null) {
+      if (key != null && !demoMode.value) {
         if (cached == null) {
           _themeColors.remove(key);
         } else {
@@ -1523,7 +1545,8 @@ class AppSettings {
   /// [themeColor] is set before the first await.
   Future<void> _resolveThemeColor() async {
     final host = activeHost;
-    final key = host == null ? null : _hostKey(host);
+    final inDemo = demoMode.value || host == demoHostAddress;
+    final key = inDemo || host == null ? null : _hostKey(host);
     final user = _userThemeColor.value;
     final quark = _quarkThemeColor.value;
     final resolved = user != null && user.isNotEmpty
@@ -1542,6 +1565,7 @@ class AppSettings {
   }
 
   Future<void> _persistThemeColors() async {
+    if (demoMode.value) return;
     await _prefs?.setString(_themeColorsKey, jsonEncode(_themeColors));
   }
 
@@ -1691,6 +1715,7 @@ class AppSettings {
     String hostAddress,
     HostEntry Function(HostEntry) update,
   ) async {
+    if (demoMode.value) return;
     final key = _hostKey(hostAddress);
     var changed = false;
     for (var i = 0; i < _hosts.length; i++) {
@@ -1710,7 +1735,7 @@ class AppSettings {
   ///
   /// [hasAcceptedTerms] is updated first so that a listener woken by either
   /// notifier sees both values already consistent with each other.
-  void _publishActiveHost() {
+  void _publishActiveHost({bool restoredFromDemo = false}) {
     final host = activeHost;
     hasAcceptedTerms.value =
         demoMode.value ||
@@ -1721,17 +1746,19 @@ class AppSettings {
         : key != null && key == _signInGreetingHost
         ? FilesWelcome.signedIn
         : FilesWelcome.none;
-    // The theme colors in memory belong to the host they were fetched from. A new
-    // host starts from its cached theme color until its own are fetched.
-    if (host != activeHostNotifier.value) {
-      _quarkThemeColor.value = null;
-      _userThemeColor.value = null;
-      clearApps();
-      clearLandingApp();
-      clearPinnedApps();
+    if (!restoredFromDemo) {
+      // The theme colors in memory belong to the host they were fetched from. A
+      // new host starts from its cached theme color until its own are fetched.
+      if (host != activeHostNotifier.value) {
+        _quarkThemeColor.value = null;
+        _userThemeColor.value = null;
+        clearApps();
+        clearLandingApp();
+        clearPinnedApps();
+      }
+      unawaited(_resolveThemeColor());
+      _restorePersonalSettings();
     }
-    unawaited(_resolveThemeColor());
-    _restorePersonalSettings();
     // Tokens are per-host, so switching Quarks changes what [sessionToken]
     // reports; republish so no listener is left holding the old host's.
     sessionTokenNotifier.value = sessionToken;
@@ -2517,24 +2544,28 @@ class AppSettings {
 
   Future<void> setThemeMode(ThemeMode mode) async {
     themeMode.value = mode;
+    if (demoMode.value) return;
     await _prefs?.setString(_themeModeKey, mode.name);
     await _savePersonalSetting(_themeModeKey, mode.name);
   }
 
   Future<void> setDocumentAutoSave(bool enabled) async {
     documentAutoSave.value = enabled;
+    if (demoMode.value) return;
     await _prefs?.setBool(_documentAutoSaveKey, enabled);
     await _savePersonalSetting(_documentAutoSaveKey, enabled);
   }
 
   Future<void> setDocumentDarkPage(bool enabled) async {
     documentDarkPage.value = enabled;
+    if (demoMode.value) return;
     await _prefs?.setBool(_documentDarkPageKey, enabled);
     await _savePersonalSetting(_documentDarkPageKey, enabled);
   }
 
   Future<void> setPhotoDownloadFormat(PhotoDownloadFormat format) async {
     photoDownloadFormat.value = format;
+    if (demoMode.value) return;
     await _prefs?.setString(_photoDownloadFormatKey, format.name);
     await _savePersonalSetting(_photoDownloadFormatKey, format.name);
   }
@@ -2546,7 +2577,10 @@ class AppSettings {
   CopyFormat? downloadFormatFor(String name) {
     final formats = CopyFormat.forDownload(name);
     if (formats.isEmpty) return null;
-    final picked = _prefs?.getString(_downloadFormatKey(name));
+    final key = _downloadFormatKey(name);
+    final picked = demoMode.value && _demoPrefs.containsKey(key)
+        ? _demoPrefs[key] as String?
+        : _prefs?.getString(key);
     return formats.firstWhere(
       (format) => format.name == picked,
       orElse: () => formats.first,
@@ -2555,7 +2589,12 @@ class AppSettings {
 
   /// Remembers [format] for every file of [name]'s kind on this device.
   Future<void> setDownloadFormat(String name, CopyFormat format) async {
-    await _prefs?.setString(_downloadFormatKey(name), format.name);
+    final key = _downloadFormatKey(name);
+    if (demoMode.value) {
+      _demoPrefs[key] = format.name;
+      return;
+    }
+    await _prefs?.setString(key, format.name);
   }
 
   static String _downloadFormatKey(String name) =>
@@ -2563,18 +2602,21 @@ class AppSettings {
 
   Future<void> setRemoveDownloadLocation(bool enabled) async {
     removeDownloadLocation.value = enabled;
+    if (demoMode.value) return;
     await _prefs?.setBool(_removeDownloadLocationKey, enabled);
     await _savePersonalSetting(_removeDownloadLocationKey, enabled);
   }
 
   Future<void> setRemoveDownloadCamera(bool enabled) async {
     removeDownloadCamera.value = enabled;
+    if (demoMode.value) return;
     await _prefs?.setBool(_removeDownloadCameraKey, enabled);
     await _savePersonalSetting(_removeDownloadCameraKey, enabled);
   }
 
   Future<void> setHighContrast(bool enabled) async {
     highContrast.value = enabled;
+    if (demoMode.value) return;
     await _prefs?.setBool(_highContrastKey, enabled);
   }
 
@@ -2590,6 +2632,7 @@ class AppSettings {
     photoMapEnabled.value = enabled;
     photoMapTiles.value = tiles;
     photoMapCustomTileUrl.value = customTileUrl;
+    if (demoMode.value) return;
     await _savePersonalSetting(_photoMapEnabledKey, enabled);
     await _savePersonalSetting(_photoMapTilesKey, tiles.name);
     await _savePersonalSetting(_photoMapCustomTileUrlKey, customTileUrl);
@@ -2597,6 +2640,7 @@ class AppSettings {
 
   Future<void> setLeftHanded(bool enabled) async {
     leftHanded.value = enabled;
+    if (demoMode.value) return;
     await _prefs?.setBool(_leftHandedKey, enabled);
   }
 
@@ -2604,17 +2648,20 @@ class AppSettings {
   /// out it lasts until the app closes, and nothing is kept.
   Future<void> setMusicEqualizer(EqualizerSettings settings) async {
     musicEqualizer.value = settings;
+    if (demoMode.value) return;
     await _savePersonalSetting(_musicEqualizerKey, settings.toJson());
   }
 
   Future<void> setReplayGainMode(ReplayGainMode mode) async {
     replayGainMode.value = mode;
+    if (demoMode.value) return;
     await _prefs?.setString(_replayGainModeKey, mode.name);
   }
 
   /// Plays long audio on this device at [speed], kept within 0.5 to 3.
   Future<void> setLongAudioSpeed(double speed) async {
     longAudioSpeed.value = clampLongAudioSpeed(speed);
+    if (demoMode.value) return;
     await _prefs?.setDouble(_longAudioSpeedKey, longAudioSpeed.value);
   }
 
@@ -2622,6 +2669,7 @@ class AppSettings {
   /// [chatVoiceSpeeds].
   Future<void> setChatVoiceSpeed(double speed) async {
     chatVoiceSpeed.value = speed;
+    if (demoMode.value) return;
     await _prefs?.setDouble(_chatVoiceSpeedKey, speed);
   }
 
@@ -2629,15 +2677,21 @@ class AppSettings {
   /// (#4912).
   Future<void> setReadAloudSpeed(double speed) async {
     readAloudSpeed.value = ReadAloudConfig.clampSpeed(speed);
+    if (demoMode.value) return;
     await _prefs?.setDouble(_readAloudSpeedKey, readAloudSpeed.value);
   }
+
+  String? get _storedReadAloudVoices =>
+      demoMode.value && _demoPrefs.containsKey(_readAloudVoicesKey)
+      ? _demoPrefs[_readAloudVoicesKey] as String?
+      : _prefs?.getString(_readAloudVoicesKey);
 
   /// The device-local Read Aloud voice identifier remembered for primary
   /// [language] (such as `en` or `fr`), or null when none was saved (#4912).
   String? readAloudVoiceForLanguage(String language) {
     final key = language.trim().toLowerCase();
     if (key.isEmpty) return null;
-    final raw = _prefs?.getString(_readAloudVoicesKey);
+    final raw = _storedReadAloudVoices;
     if (raw == null || raw.isEmpty) return null;
     try {
       final decoded = jsonDecode(raw);
@@ -2660,7 +2714,7 @@ class AppSettings {
     final key = language.trim().toLowerCase();
     if (key.isEmpty) return;
     final map = <String, String>{};
-    final raw = _prefs?.getString(_readAloudVoicesKey);
+    final raw = _storedReadAloudVoices;
     if (raw != null && raw.isNotEmpty) {
       try {
         final decoded = jsonDecode(raw);
@@ -2680,7 +2734,12 @@ class AppSettings {
     } else {
       map[key] = voiceId;
     }
-    await _prefs?.setString(_readAloudVoicesKey, jsonEncode(map));
+    final encoded = jsonEncode(map);
+    if (demoMode.value) {
+      _demoPrefs[_readAloudVoicesKey] = encoded;
+      return;
+    }
+    await _prefs?.setString(_readAloudVoicesKey, encoded);
   }
 
   /// How the current Quark and account like their books to look (#4853), or
@@ -2691,7 +2750,9 @@ class AppSettings {
   ReaderSettings? get readerSettings {
     final host = activeHost;
     final user = username;
-    final stored = host == null || user == null
+    final stored = demoMode.value
+        ? _demoPrefs[_readerSettingsKey]
+        : host == null || user == null
         ? _prefs?.getString(_readerSettingsKey)
         : _personalSettings[_hostKey(host)]?[user]?[_readerSettingsKey];
     try {
@@ -2706,6 +2767,14 @@ class AppSettings {
   /// the device's text size again.
   Future<void> setReaderSettings(ReaderSettings? settings) async {
     final json = settings?.toJson();
+    if (demoMode.value) {
+      if (json == null) {
+        _demoPrefs.remove(_readerSettingsKey);
+      } else {
+        _demoPrefs[_readerSettingsKey] = json;
+      }
+      return;
+    }
     final host = activeHost;
     final user = username;
     if (host == null || user == null) {
@@ -2751,12 +2820,20 @@ class AppSettings {
       ..[orientation.name] = settings.toJson()
       ..['pageColor'] = settings.pageColor.name
       ..['trimMargins'] = settings.trimMargins;
-    await _prefs?.setString(_pdfViewSettingsKey, jsonEncode(stored));
+    final encoded = jsonEncode(stored);
+    if (demoMode.value) {
+      _demoPrefs[_pdfViewSettingsKey] = encoded;
+      return;
+    }
+    await _prefs?.setString(_pdfViewSettingsKey, encoded);
   }
 
   Map<String, Object?> get _storedPdfViewSettings {
     try {
-      final json = jsonDecode(_prefs?.getString(_pdfViewSettingsKey) ?? '{}');
+      final raw = demoMode.value && _demoPrefs.containsKey(_pdfViewSettingsKey)
+          ? _demoPrefs[_pdfViewSettingsKey] as String?
+          : _prefs?.getString(_pdfViewSettingsKey);
+      final json = jsonDecode(raw ?? '{}');
       return json is Map ? json.cast() : {};
     } on FormatException {
       return {};
@@ -2785,6 +2862,7 @@ class AppSettings {
       _setDeviceReaderFlag(_pdfReaderTipsSeenKey, seen);
 
   bool _deviceReaderFlag(String key) {
+    if (demoMode.value) return _demoPrefs[key] == true;
     final host = activeHost;
     final user = username;
     final stored = host == null || user == null
@@ -2794,6 +2872,14 @@ class AppSettings {
   }
 
   Future<void> _setDeviceReaderFlag(String key, bool value) async {
+    if (demoMode.value) {
+      if (value) {
+        _demoPrefs[key] = true;
+      } else {
+        _demoPrefs.remove(key);
+      }
+      return;
+    }
     final host = activeHost;
     final user = username;
     if (host == null || user == null) {
@@ -2823,12 +2909,20 @@ class AppSettings {
     while (stored.length > BookReaderConfig.maxCachedPdfMarginTrims) {
       stored.remove(stored.keys.first);
     }
-    await _prefs?.setString(_pdfMarginTrimsKey, jsonEncode(stored));
+    final encoded = jsonEncode(stored);
+    if (demoMode.value) {
+      _demoPrefs[_pdfMarginTrimsKey] = encoded;
+      return;
+    }
+    await _prefs?.setString(_pdfMarginTrimsKey, encoded);
   }
 
   Map<String, Object?> get _storedPdfMarginTrims {
     try {
-      final json = jsonDecode(_prefs?.getString(_pdfMarginTrimsKey) ?? '{}');
+      final raw = demoMode.value && _demoPrefs.containsKey(_pdfMarginTrimsKey)
+          ? _demoPrefs[_pdfMarginTrimsKey] as String?
+          : _prefs?.getString(_pdfMarginTrimsKey);
+      final json = jsonDecode(raw ?? '{}');
       return json is Map ? Map<String, Object?>.of(json.cast()) : {};
     } on FormatException {
       return {};
@@ -2843,6 +2937,7 @@ class AppSettings {
   /// there now when it holds more.
   Future<void> setPhotoPreviewCacheBytes(int bytes) async {
     photoPreviewCacheBytes.value = bytes;
+    if (demoMode.value) return;
     await _prefs?.setInt(_photoPreviewCacheBytesKey, bytes);
     await PhotoDiskCache.trimPreviews();
   }
@@ -2851,6 +2946,7 @@ class AppSettings {
   /// Null goes back to the screen's own choice.
   Future<void> setDefaultCalendarView(CalendarView? view) async {
     defaultCalendarView.value = view;
+    if (demoMode.value) return;
     if (view == null) {
       await _prefs?.remove(_defaultCalendarViewKey);
     } else {
@@ -2858,13 +2954,47 @@ class AppSettings {
     }
   }
 
-  /// Turns [demoMode] on or off and persists it, so the app reopens in it.
-  /// Everything that follows the active Quark moves with it.
+  /// Turns [demoMode] on or off and persists that flag, so the app reopens in
+  /// it. Everything that follows the active Quark moves with it, and exiting
+  /// puts back the settings held before entering.
   Future<void> setDemoMode(bool enabled) async {
     if (demoMode.value != enabled) {
-      demoMode.value = enabled;
-      FileBrowserCache.instance.clear();
-      _publishActiveHost();
+      if (enabled) {
+        _preDemoSnapshot = _DemoSettingsSnapshot.capture(this);
+        _demoPrefs.clear();
+        demoMode.value = true;
+        isAdmin.value = false;
+        userId.value = null;
+        avatarUpdatedAt.value = null;
+        shortRecoveryPhrase.value = false;
+        featureFlags.value = const [];
+        FileBrowserCache.instance.clear();
+        _publishActiveHost();
+      } else {
+        final snapshot = _preDemoSnapshot;
+        _preDemoSnapshot = null;
+        _demoPrefs.clear();
+        demoMode.value = false;
+        FileBrowserCache.instance.clear();
+        if (snapshot != null &&
+            snapshot.host == activeHost &&
+            snapshot.username == username) {
+          snapshot.restore(this);
+          _publishActiveHost(restoredFromDemo: true);
+        } else {
+          if (snapshot != null) {
+            snapshot.restoreDevice(this);
+          } else {
+            _restoreDeviceSettings();
+          }
+          isAdmin.value = false;
+          userId.value = null;
+          avatarUpdatedAt.value = null;
+          shortRecoveryPhrase.value = false;
+          featureFlags.value = const [];
+          _publishActiveHost();
+        }
+      }
     }
     await _prefs?.setBool(_demoModeKey, enabled);
   }
@@ -2875,6 +3005,7 @@ class AppSettings {
     if (drawerMoreAppsExpanded.value != expanded) {
       drawerMoreAppsExpanded.value = expanded;
     }
+    if (demoMode.value) return;
     await _prefs?.setBool(_drawerMoreAppsExpandedKey, expanded);
   }
 
@@ -2882,6 +3013,7 @@ class AppSettings {
   Future<void> setPhotoSort(PhotoSortField field, PhotoSortOrder order) async {
     photoSortField.value = field;
     photoSortOrder.value = order;
+    if (demoMode.value) return;
     await _prefs?.setString(_photoSortFieldKey, field.apiValue);
     await _prefs?.setString(_photoSortOrderKey, order.apiValue);
   }
@@ -2890,6 +3022,7 @@ class AppSettings {
   /// persists it (#4184).
   Future<void> setStackPhotos(bool enabled) async {
     stackPhotos.value = enabled;
+    if (demoMode.value) return;
     await _prefs?.setBool(_stackPhotosKey, enabled);
   }
 
@@ -2909,6 +3042,7 @@ class AppSettings {
     customOrderAlbums.value = custom
         ? {...customOrderAlbums.value, key}
         : customOrderAlbums.value.difference({key});
+    if (demoMode.value) return;
     await _prefs?.setStringList(
       _customOrderAlbumsKey,
       customOrderAlbums.value.toList(),
@@ -2918,6 +3052,7 @@ class AppSettings {
   /// Shows the stack [stackId] as separate photos from now on (#4184).
   Future<void> unstackPhotos(String stackId) async {
     unstackedPhotoStacks.value = {...unstackedPhotoStacks.value, stackId};
+    if (demoMode.value) return;
     await _prefs?.setStringList(
       _unstackedPhotoStacksKey,
       unstackedPhotoStacks.value.toList(),
@@ -2927,6 +3062,7 @@ class AppSettings {
   /// Shows [photoId] on the tile of the stack [stackId] (#4184).
   Future<void> setPhotoStackPick(String stackId, String photoId) async {
     photoStackPicks.value = {...photoStackPicks.value, stackId: photoId};
+    if (demoMode.value) return;
     await _prefs?.setStringList(_photoStackPicksKey, [
       for (final MapEntry(:key, :value) in photoStackPicks.value.entries)
         '$key\t$value',
@@ -2943,6 +3079,7 @@ class AppSettings {
         ? {...fileListColumns.value, column}
         : fileListColumns.value.difference({column});
     fileListColumns.value = columns;
+    if (demoMode.value) return;
     await _prefs?.setStringList(
       _fileListColumnsKey,
       columns.map((shown) => shown.name).toList(),
@@ -2952,21 +3089,30 @@ class AppSettings {
   /// Persists the Files page's view mode (#3242).
   Future<void> setFileBrowserViewMode(FileBrowserViewMode mode) async {
     fileBrowserViewMode.value = mode;
+    if (demoMode.value) return;
     await _prefs?.setString(_fileBrowserViewModeKey, mode.id);
   }
 
   /// The serial of the device the user last chose in the upload picker —
   /// `''` for built-in storage — or null before any choice (#3192).
-  String? get lastUploadSerial => _prefs?.getString(_lastUploadSerialKey);
+  String? get lastUploadSerial =>
+      demoMode.value && _demoPrefs.containsKey(_lastUploadSerialKey)
+      ? _demoPrefs[_lastUploadSerialKey] as String?
+      : _prefs?.getString(_lastUploadSerialKey);
 
   /// Persists [serial] as the device the user last chose to upload to.
   Future<void> setLastUploadSerial(String serial) async {
+    if (demoMode.value) {
+      _demoPrefs[_lastUploadSerialKey] = serial;
+      return;
+    }
     await _prefs?.setString(_lastUploadSerialKey, serial);
   }
 
   /// Sets the order of the Photos sidebar's albums and persists it (#2510).
   Future<void> setAlbumSort(AlbumSort sort) async {
     albumSort.value = sort;
+    if (demoMode.value) return;
     await _prefs?.setString(_albumSortKey, sort.id);
   }
 
@@ -2976,8 +3122,9 @@ class AppSettings {
   /// Acceptance is per-Quark: connecting to a backend the user hasn't accepted
   /// terms for shows the terms page again (#1623). With no host configured
   /// there is nothing to attribute the acceptance to — the router's gate lets
-  /// that state through anyway, so this is a no-op.
+  /// that state through anyway, so this is no-op.
   Future<void> acceptTerms() async {
+    if (demoMode.value) return;
     final host = activeHost;
     if (host == null) return;
     _acceptedTermsHosts.add(_hostKey(host));
@@ -2986,6 +3133,7 @@ class AppSettings {
   }
 
   Future<void> _persistOwnerWelcomeHosts() async {
+    if (demoMode.value) return;
     await _prefs?.setStringList(
       _ownerWelcomeHostsKey,
       _ownerWelcomeHosts.toList(),
@@ -2996,6 +3144,7 @@ class AppSettings {
   /// and persists it so the card survives a reload until
   /// [dismissFilesWelcome]. Called when first-run setup finishes (#2022).
   Future<void> welcomeNewOwner() async {
+    if (demoMode.value) return;
     final host = activeHost;
     if (host == null) return;
     _ownerWelcomeHosts.add(_hostKey(host));
@@ -3007,6 +3156,7 @@ class AppSettings {
   /// Marks an explicit sign-in on the current [activeHost], so Files says
   /// "welcome back" once. Not persisted: a reload forgets it (#2022).
   void greetSignIn() {
+    if (demoMode.value) return;
     final host = activeHost;
     if (host == null) return;
     _signInGreetingHost = _hostKey(host);
@@ -3017,6 +3167,7 @@ class AppSettings {
   /// Dismisses whatever [filesWelcome] shows for the current [activeHost].
   /// An owner's card stays dismissed across reloads.
   Future<void> dismissFilesWelcome() async {
+    if (demoMode.value) return;
     final host = activeHost;
     if (host == null) return;
     if (_signInGreetingHost == _hostKey(host)) _signInGreetingHost = null;
@@ -3030,7 +3181,162 @@ class AppSettings {
 
   Future<void> setRefreshIntervalSeconds(int seconds) async {
     refreshInterval.value = seconds;
+    if (demoMode.value) return;
     await _prefs?.setInt(_refreshIntervalKey, seconds);
     await _savePersonalSetting(_refreshIntervalKey, seconds);
+  }
+}
+
+/// Captures the user's in-memory settings right before entering offline demo
+/// mode so exiting restores them without touching persistent preferences
+/// (#6034).
+class _DemoSettingsSnapshot {
+  _DemoSettingsSnapshot.capture(AppSettings s)
+    : host = s.activeHost,
+      username = s.username,
+      highContrast = s.highContrast.value,
+      leftHanded = s.leftHanded.value,
+      replayGainMode = s.replayGainMode.value,
+      longAudioSpeed = s.longAudioSpeed.value,
+      chatVoiceSpeed = s.chatVoiceSpeed.value,
+      readAloudSpeed = s.readAloudSpeed.value,
+      photoPreviewCacheBytes = s.photoPreviewCacheBytes.value,
+      defaultCalendarView = s.defaultCalendarView.value,
+      photoSortField = s.photoSortField.value,
+      photoSortOrder = s.photoSortOrder.value,
+      stackPhotos = s.stackPhotos.value,
+      unstackedPhotoStacks = Set<String>.unmodifiable(
+        s.unstackedPhotoStacks.value,
+      ),
+      customOrderAlbums = Set<String>.unmodifiable(s.customOrderAlbums.value),
+      photoStackPicks = Map<String, String>.unmodifiable(
+        s.photoStackPicks.value,
+      ),
+      albumSort = s.albumSort.value,
+      fileListColumns = Set<FileListColumn>.unmodifiable(
+        s.fileListColumns.value,
+      ),
+      drawerMoreAppsExpanded = s.drawerMoreAppsExpanded.value,
+      fileBrowserViewMode = s.fileBrowserViewMode.value,
+      themeMode = s.themeMode.value,
+      refreshInterval = s.refreshInterval.value,
+      documentAutoSave = s.documentAutoSave.value,
+      documentDarkPage = s.documentDarkPage.value,
+      photoDownloadFormat = s.photoDownloadFormat.value,
+      removeDownloadLocation = s.removeDownloadLocation.value,
+      removeDownloadCamera = s.removeDownloadCamera.value,
+      photoMapEnabled = s.photoMapEnabled.value,
+      photoMapTiles = s.photoMapTiles.value,
+      photoMapCustomTileUrl = s.photoMapCustomTileUrl.value,
+      musicEqualizer = s.musicEqualizer.value,
+      drawerOrder = List<String>.unmodifiable(s.drawerOrder.value),
+      landingApp = s.landingApp.value,
+      pinnedApps = List<String>.unmodifiable(s.pinnedApps.value),
+      quarkThemeColor = s._quarkThemeColor.value,
+      userThemeColor = s._userThemeColor.value,
+      themeColor = s.themeColor.value,
+      isAdmin = s.isAdmin.value,
+      apps = switch (s.apps.value) {
+        null => null,
+        final granted => Set<String>.unmodifiable(granted),
+      },
+      grantableApps = Set<String>.unmodifiable(s._grantableApps),
+      userId = s.userId.value,
+      avatarUpdatedAt = s.avatarUpdatedAt.value,
+      shortRecoveryPhrase = s.shortRecoveryPhrase.value,
+      featureFlags = List<FeatureFlag>.unmodifiable(s.featureFlags.value);
+
+  final String? host;
+  final String? username;
+  final bool highContrast;
+  final bool leftHanded;
+  final ReplayGainMode replayGainMode;
+  final double longAudioSpeed;
+  final double chatVoiceSpeed;
+  final double readAloudSpeed;
+  final int photoPreviewCacheBytes;
+  final CalendarView? defaultCalendarView;
+  final PhotoSortField photoSortField;
+  final PhotoSortOrder photoSortOrder;
+  final bool stackPhotos;
+  final Set<String> unstackedPhotoStacks;
+  final Set<String> customOrderAlbums;
+  final Map<String, String> photoStackPicks;
+  final AlbumSort albumSort;
+  final Set<FileListColumn> fileListColumns;
+  final bool drawerMoreAppsExpanded;
+  final FileBrowserViewMode fileBrowserViewMode;
+  final ThemeMode themeMode;
+  final int refreshInterval;
+  final bool documentAutoSave;
+  final bool documentDarkPage;
+  final PhotoDownloadFormat photoDownloadFormat;
+  final bool removeDownloadLocation;
+  final bool removeDownloadCamera;
+  final bool photoMapEnabled;
+  final PhotoMapTileSource photoMapTiles;
+  final String photoMapCustomTileUrl;
+  final EqualizerSettings musicEqualizer;
+  final List<String> drawerOrder;
+  final String? landingApp;
+  final List<String> pinnedApps;
+  final String? quarkThemeColor;
+  final String? userThemeColor;
+  final QuarkThemeColor themeColor;
+  final bool isAdmin;
+  final Set<String>? apps;
+  final Set<String> grantableApps;
+  final int? userId;
+  final int? avatarUpdatedAt;
+  final bool shortRecoveryPhrase;
+  final List<FeatureFlag> featureFlags;
+
+  void restoreDevice(AppSettings s) {
+    s.highContrast.value = highContrast;
+    s.leftHanded.value = leftHanded;
+    s.replayGainMode.value = replayGainMode;
+    s.longAudioSpeed.value = longAudioSpeed;
+    s.chatVoiceSpeed.value = chatVoiceSpeed;
+    s.readAloudSpeed.value = readAloudSpeed;
+    s.photoPreviewCacheBytes.value = photoPreviewCacheBytes;
+    s.defaultCalendarView.value = defaultCalendarView;
+    s.photoSortField.value = photoSortField;
+    s.photoSortOrder.value = photoSortOrder;
+    s.stackPhotos.value = stackPhotos;
+    s.unstackedPhotoStacks.value = unstackedPhotoStacks;
+    s.customOrderAlbums.value = customOrderAlbums;
+    s.photoStackPicks.value = photoStackPicks;
+    s.albumSort.value = albumSort;
+    s.fileListColumns.value = fileListColumns;
+    s.drawerMoreAppsExpanded.value = drawerMoreAppsExpanded;
+    s.fileBrowserViewMode.value = fileBrowserViewMode;
+  }
+
+  void restore(AppSettings s) {
+    restoreDevice(s);
+    s.themeMode.value = themeMode;
+    s.refreshInterval.value = refreshInterval;
+    s.documentAutoSave.value = documentAutoSave;
+    s.documentDarkPage.value = documentDarkPage;
+    s.photoDownloadFormat.value = photoDownloadFormat;
+    s.removeDownloadLocation.value = removeDownloadLocation;
+    s.removeDownloadCamera.value = removeDownloadCamera;
+    s.photoMapEnabled.value = photoMapEnabled;
+    s.photoMapTiles.value = photoMapTiles;
+    s.photoMapCustomTileUrl.value = photoMapCustomTileUrl;
+    s.musicEqualizer.value = musicEqualizer;
+    s.drawerOrder.value = drawerOrder;
+    s.landingApp.value = landingApp;
+    s.pinnedApps.value = pinnedApps;
+    s._quarkThemeColor.value = quarkThemeColor;
+    s._userThemeColor.value = userThemeColor;
+    s.themeColor.value = themeColor;
+    s.isAdmin.value = isAdmin;
+    s._grantableApps = grantableApps;
+    s.apps.value = apps;
+    s.userId.value = userId;
+    s.avatarUpdatedAt.value = avatarUpdatedAt;
+    s.shortRecoveryPhrase.value = shortRecoveryPhrase;
+    s.featureFlags.value = featureFlags;
   }
 }

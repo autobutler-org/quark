@@ -815,8 +815,10 @@ class AuthService {
 
   static Future<void> _refreshAccount() async {
     final settings = AppSettings.instance;
+    final host = settings.activeHost;
+    final token = settings.sessionToken;
     unawaited(SettingsService.refreshThemeColor());
-    if (settings.sessionToken == null) {
+    if (token == null) {
       settings.isAdmin.value = false;
       settings.clearApps();
       settings.clearLandingApp();
@@ -833,6 +835,7 @@ class AuthService {
     unawaited(SettingsService.refreshPhotoMap());
     try {
       final status = await checkStatus();
+      if (settings.activeHost != host || settings.sessionToken != token) return;
       settings.isAdmin.value = status.isAdmin;
       settings.userId.value = status.userId;
       settings.avatarUpdatedAt.value = status.avatarUpdatedAt;
