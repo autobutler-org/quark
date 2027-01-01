@@ -36,7 +36,7 @@ class UploadBatchResult {
   /// Files enqueued.
   final int total;
 
-  /// Files actually attempted. Below [total] when the run was cancelled or
+  /// Files actually attempted. Below [total] when the run was canceled or
   /// gave up.
   final int completed;
 
@@ -55,9 +55,8 @@ class UploadBatchResult {
   /// than only how much did.
   final String? firstError;
 
-  /// Something the user should know once it is over — that a cap was hit, say.
-  /// Reported at the end rather than as a prompt beforehand: it is information,
-  /// not a decision, and nothing should stand between "upload" and uploading.
+  /// Anything left out when the folder was scanned (depth cap, file ceiling,
+  /// unreadable entries), repeated in the final report (#6092).
   final String? note;
 
   int get succeeded => completed - failed - declined;
@@ -69,6 +68,50 @@ class UploadBatchResult {
 
   /// True when the run did not get through everything it was given.
   bool get endedEarly => cancelled || stoppedEarly;
+}
+
+/// Final snackbar report once an upload batch finishes, stops early, or is
+/// canceled (#6092).
+String uploadBatchReport(UploadBatchResult result) {
+  final note = result.note;
+  final suffix = note == null ? '' : ' — $note';
+
+  if (result.cancelled) {
+    final notAttempted = result.skipped > 0
+        ? ', ${formatUploadCount(result.skipped)} not attempted'
+        : '';
+    return 'Upload canceled — ${formatUploadCount(result.succeeded)} of '
+        '${formatUploadCount(result.total)} uploaded$notAttempted$suffix';
+  }
+
+  if (result.stoppedEarly) {
+    final reason = result.firstError;
+    return 'Upload stopped after $kMaxConsecutiveUploadFailures failures in '
+        'a row — ${formatUploadCount(result.succeeded)} of '
+        '${formatUploadCount(result.total)} uploaded, '
+        '${formatUploadCount(result.skipped)} not attempted$suffix'
+        '${reason == null || reason.isEmpty ? '' : '. $reason'}';
+  }
+
+  final declined = result.declined > 0
+      ? ', ${formatUploadCount(result.declined)} not uploaded'
+      : '';
+
+  if (result.hadFailures) {
+    final reason = result.firstError;
+    return 'Uploaded ${formatUploadCount(result.succeeded)} of '
+        '${formatUploadCount(result.total)} '
+        '(${formatUploadCount(result.failed)} failed)$declined$suffix'
+        '${reason == null ? '' : '. $reason'}';
+  }
+
+  if (result.declined > 0) {
+    return 'Uploaded ${formatUploadCount(result.succeeded)} of '
+        '${formatUploadCount(result.total)}$declined$suffix';
+  }
+
+  return 'Uploaded ${formatUploadCount(result.total)} '
+      '${result.total == 1 ? 'file' : 'files'}$suffix';
 }
 
 /// How long one attempt at one file may take before it is treated as failed.
@@ -89,8 +132,8 @@ const int kMaxUploadAttempts = 3;
 /// How many files may fail in a row before the batch gives up.
 ///
 /// Past a handful the server is not having a bad moment, it is unwell, and
-/// grinding through another two thousand files to prove it wastes the user's
-/// time and buries the error.
+/// grinding through thousands more files to prove it wastes the user's time
+/// and buries the error.
 const int kMaxConsecutiveUploadFailures = 5;
 
 /// How many uploads are in flight at once.

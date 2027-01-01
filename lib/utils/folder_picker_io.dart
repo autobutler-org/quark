@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -19,75 +20,156 @@ bool get isFolderPickerSupportedPlatform =>
 /// see the Camera Roll. Android's picker already includes the gallery.
 bool get isPhotoLibraryPickerNeededPlatform => Platform.isIOS;
 
-/// Asks for a folder on desktop and returns every file under it, with its folder path, for upload. Symlinks are
-/// not followed. Returns nothing on mobile or when the user cancels.
-Future<List<PendingUpload>> pickFolderUploadsPlatform() async {
+/// Asks for a folder on desktop and returns every file under it, with its
+/// folder path and any skip counts, for upload (#6092). Symlinks are not
+/// followed. Returns [DropFlattenResult.canceled] on mobile or when the user
+/// cancels.
+Future<DropFlattenResult> pickFolderUploadsPlatform() async {
   if (!isFolderPickerSupportedPlatform) {
-    return const [];
+    return const DropFlattenResult.canceled();
   }
 
   final rootUri = await FilePicker.pickDirectory(
     dialogTitle: 'Select folder to upload',
   );
   if (rootUri == null) {
-    return const [];
+    return const DropFlattenResult.canceled();
   }
 
   final root = Directory.fromUri(rootUri);
   if (!root.existsSync()) {
-    return const [];
+    throw FileSystemException('Selected folder does not exist', root.path);
   }
 
+  return walkUploadDirectory(root);
+}
+
+/// Walks [root] for upload without following symlinks, enforcing [maxDepth]
+/// and [maxFiles] while counting anything left out (#6092).
+///
+/// No file's bytes are read during the walk: [PendingUpload.build] and
+/// [PendingUpload.openChunkSource] open each file only when its turn comes.
+@visibleForTesting
+Future<DropFlattenResult> walkUploadDirectory(
+  Directory root, {
+  int maxDepth = kMaxUploadDepth,
+  int maxFiles = kMaxUploadFiles,
+}) async {
   final uploads = <PendingUpload>[];
-  // followLinks: false — a symlink out of the chosen folder is exactly the
-  // traversal this feature must not perform, and sanitizeRelativeDir cannot
-  // see it because the resulting relative path looks ordinary.
-  await for (final entity in root.list(recursive: true, followLinks: false)) {
-    if (entity is! File) {
-      continue;
-    }
-    if (uploads.length >= kMaxUploadFiles) {
-      break;
-    }
+  var skippedTooDeep = 0;
+  var skippedOverLimit = 0;
+  var skippedUnreadable = 0;
 
-    final relativePath = _relativeTo(root.path, entity.path);
-    final relativeDir = sanitizeRelativeDir(relativeDirOf(relativePath));
-    if (relativeDir == null) {
-      continue;
-    }
+  // Iterative depth-first walk with followLinks: false — a symlink out of the
+  // chosen folder is exactly the traversal this feature must not perform, and
+  // sanitizeRelativeDir cannot see it because the relative path looks ordinary.
+  final stack = <(Directory, int)>[(root, 0)];
+  while (stack.isNotEmpty) {
+    final (currentDir, depth) = stack.removeLast();
+    final subdirs = <(Directory, int)>[];
+    final files = <File>[];
+    Object? firstError;
+    var streamErrors = 0;
+    final done = Completer<void>();
 
-    final name = _basename(relativePath).trim();
-    if (name.isEmpty) {
-      continue;
-    }
-
-    uploads.add(
-      PendingUpload(
-        relativeDir: relativeDir,
-        name: name,
-        // fromPath streams off disk, so a large folder never lands in memory
-        // all at once. Unchanged by #1629: this is the small-file path, and it
-        // was already the thing the web side had to be taught.
-        build: () async {
-          try {
-            return await http.MultipartFile.fromPath(
-              'files',
-              entity.path,
-              filename: name,
+    currentDir
+        .list(followLinks: false)
+        .listen(
+          (entity) {
+            if (entity is Directory) {
+              subdirs.add((entity, depth + 1));
+            } else if (entity is File) {
+              files.add(entity);
+            }
+          },
+          onError: (Object e) {
+            debugPrint(
+              '[folder_picker_io.dart] Unreadable entry in ${currentDir.path}: $e',
             );
-          } catch (e) {
-            debugPrint('[folder_picker_io.dart] Failed to read $name: $e');
-            return null;
-          }
-        },
-        openChunkSource: () => FileUploadChunkSource.open(entity.path),
-        renderThumbnail: () => renderThumbnailFromPath(name, entity.path),
-        renderPreview: () => renderPreviewFromPath(name, entity.path),
-      ),
-    );
+            firstError ??= e;
+            streamErrors++;
+          },
+          onDone: done.complete,
+          cancelOnError: false,
+        );
+    await done.future;
+
+    if (streamErrors > 0) {
+      if (depth == 0 &&
+          subdirs.isEmpty &&
+          files.isEmpty &&
+          firstError != null) {
+        Error.throwWithStackTrace(firstError!, StackTrace.current);
+      }
+      skippedUnreadable += streamErrors;
+    }
+
+    files.sort((a, b) => a.path.compareTo(b.path));
+    for (final entity in files) {
+      final relativePath = _relativeTo(root.path, entity.path);
+      final relativeDir = sanitizeRelativeDir(relativeDirOf(relativePath));
+      final name = _basename(relativePath).trim();
+      if (relativeDir == null || name.isEmpty) {
+        skippedUnreadable++;
+        continue;
+      }
+
+      if (uploads.length >= maxFiles) {
+        skippedOverLimit++;
+        continue;
+      }
+
+      final filePath = entity.path;
+      uploads.add(
+        PendingUpload(
+          relativeDir: relativeDir,
+          name: name,
+          // fromPath streams off disk, so a large folder never lands in memory
+          // all at once. Unchanged by #1629: this is the small-file path, and
+          // it was already the thing the web side had to be taught.
+          build: () async {
+            try {
+              return await http.MultipartFile.fromPath(
+                'files',
+                filePath,
+                filename: name,
+              );
+            } catch (e) {
+              debugPrint('[folder_picker_io.dart] Failed to read $name: $e');
+              return null;
+            }
+          },
+          openChunkSource: () => FileUploadChunkSource.open(filePath),
+          renderThumbnail: () => renderThumbnailFromPath(name, filePath),
+          renderPreview: () => renderPreviewFromPath(name, filePath),
+        ),
+      );
+    }
+
+    subdirs.sort((a, b) => b.$1.path.compareTo(a.$1.path));
+    for (final (subdir, nextDepth) in subdirs) {
+      final subRelativePath = _relativeTo(root.path, subdir.path);
+      if (sanitizeRelativeDir(subRelativePath) == null) {
+        skippedUnreadable++;
+        continue;
+      }
+      if (depth >= maxDepth) {
+        skippedTooDeep++;
+        continue;
+      }
+      stack.add((subdir, nextDepth));
+    }
   }
 
-  return uploads;
+  return DropFlattenResult(
+    uploads: uploads,
+    truncated: skippedOverLimit > 0,
+    skippedTooDeep: skippedTooDeep,
+    skippedOverLimit: skippedOverLimit,
+    skippedUnreadable: skippedUnreadable,
+    maxFiles: maxFiles,
+    maxDepth: maxDepth,
+  );
 }
 
 /// [filePath] expressed relative to [rootPath], with `/` separators.

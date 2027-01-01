@@ -98,11 +98,21 @@ class FileBrowserPage extends StatefulWidget {
   @visibleForTesting
   final FileTagsController? fileTags;
 
+  /// A file browser controller to use instead of the page's own, for tests.
+  @visibleForTesting
+  final FileBrowserController? controller;
+
+  /// An upload manager to use instead of [UploadManager.instance], for tests.
+  @visibleForTesting
+  final UploadManager? uploadManager;
+
   const FileBrowserPage({
     super.key,
     this.initialPath,
     this.deviceSerial = '',
     this.fileTags,
+    this.controller,
+    this.uploadManager,
   });
 
   @override
@@ -111,7 +121,11 @@ class FileBrowserPage extends StatefulWidget {
 
 class _FileBrowserPageState extends State<FileBrowserPage>
     with SafeSetStateMixin, WidgetsBindingObserver, AutoRefreshMixin {
-  final _controller = const FileBrowserController();
+  static const _defaultController = FileBrowserController();
+  FileBrowserController get _controller =>
+      widget.controller ?? _defaultController;
+  UploadManager get _uploadManager =>
+      widget.uploadManager ?? UploadManager.instance;
   final _dropRegionKey = GlobalKey();
   final _fileBrowserScrollController = ScrollController();
 
@@ -554,7 +568,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     // host, and the batch refreshes once when it drains.
     _events = FileBrowserEventsController(
       currentFolder: () => _currentPath,
-      isBusy: () => UploadManager.instance.isUploading,
+      isBusy: () => _uploadManager.isUploading,
       onRefresh: manualRefresh,
     );
     _tagEventSub = EventsService.instance.events.listen((event) {
@@ -563,20 +577,21 @@ class _FileBrowserPageState extends State<FileBrowserPage>
       }
     });
 
-    UploadManager.instance.addListener(_onUploadProgress);
+    _uploadManager.addListener(_onUploadProgress);
     // The queue outlives this page, but the question it has to ask needs a
     // screen. Whichever file browser is open answers it; with none open, the
     // Quark's refusal stands and the file is reported as failed.
-    UploadManager.instance.conflictResolver = _askAboutNameClash;
-    _uploadResultSub = UploadManager.instance.results.listen((result) {
+    _uploadManager.conflictResolver = _askAboutNameClash;
+    _uploadResultSub = _uploadManager.results.listen((result) {
       if (!mounted) {
         return;
       }
       _refreshFileState();
+      ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
       showMessage(
         context,
         _uploadReport(result),
-        duration: result.hadFailures || result.endedEarly
+        duration: result.hadFailures || result.endedEarly || result.note != null
             ? const Duration(seconds: 10)
             : null,
       );
@@ -584,9 +599,9 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     // Assigned directly rather than through _onUploadProgress: this runs
     // during initState, where there is no build to schedule yet, and a page
     // opened mid-upload would otherwise call setState before its first frame.
-    _isUploading = UploadManager.instance.isUploading;
-    _uploadTotal = UploadManager.instance.total;
-    _uploadCompleted = UploadManager.instance.completed;
+    _isUploading = _uploadManager.isUploading;
+    _uploadTotal = _uploadManager.total;
+    _uploadCompleted = _uploadManager.completed;
   }
 
   /// Asks what to do about an upload whose name the Quark already has.
@@ -608,43 +623,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   }
 
   /// What to tell the user once a batch is over.
-  ///
-  /// A failure gets named, not just counted: "12 failed" leaves them guessing,
-  /// and the reason is the difference between retrying and giving up.
-  String _uploadReport(UploadBatchResult result) {
-    final note = result.note;
-    final suffix = note == null ? '' : ' — $note';
-
-    if (result.cancelled) {
-      final skipped = result.skipped > 0 ? ', ${result.skipped} skipped' : '';
-      return 'Upload cancelled — ${result.succeeded} of ${result.total} '
-          'uploaded$skipped';
-    }
-
-    if (result.stoppedEarly) {
-      return 'Upload stopped after $kMaxConsecutiveUploadFailures failures in '
-              'a row — ${result.succeeded} of ${result.total} uploaded, '
-              '${result.skipped} not attempted. ${result.firstError ?? ''}'
-          .trim();
-    }
-
-    final declined = result.declined > 0
-        ? ', ${result.declined} not uploaded'
-        : '';
-
-    if (result.hadFailures) {
-      final reason = result.firstError;
-      return 'Uploaded ${result.succeeded} of ${result.total} '
-          '(${result.failed} failed)$declined$suffix'
-          '${reason == null ? '' : '. $reason'}';
-    }
-
-    if (result.declined > 0) {
-      return 'Uploaded ${result.succeeded} of ${result.total}$declined$suffix';
-    }
-
-    return 'Uploaded ${result.total} files$suffix';
-  }
+  String _uploadReport(UploadBatchResult result) => uploadBatchReport(result);
 
   /// Mirrors the manager's progress into this page's state.
   ///
@@ -654,7 +633,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     if (!mounted) {
       return;
     }
-    final manager = UploadManager.instance;
+    final manager = _uploadManager;
     if (manager.isUploading == _isUploading &&
         manager.total == _uploadTotal &&
         manager.completed == _uploadCompleted) {
@@ -819,9 +798,9 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     _fileTags.dispose();
     _uploadResultSub?.cancel();
     // Detaching only stops us watching — the upload itself keeps running.
-    UploadManager.instance.removeListener(_onUploadProgress);
-    if (UploadManager.instance.conflictResolver == _askAboutNameClash) {
-      UploadManager.instance.conflictResolver = null;
+    _uploadManager.removeListener(_onUploadProgress);
+    if (_uploadManager.conflictResolver == _askAboutNameClash) {
+      _uploadManager.conflictResolver = null;
     }
     _folderDragExitTimer?.cancel();
     AppSettings.instance.isAdmin.removeListener(_onAdminFlagChanged);
@@ -1178,46 +1157,79 @@ class _FileBrowserPageState extends State<FileBrowserPage>
   /// through the multipart filename — the backend drops directories there on
   /// purpose as traversal protection, so a nested filename would silently
   /// flatten (the same collision as #1603).
-  /// What the user should be told about a cap, once the upload is over.
-  ///
-  /// Not a prompt: they asked to upload a folder, so upload the folder. A cap
-  /// is worth reporting, but not worth standing in the way first.
-  String? _capNote(DropFlattenResult flattened) {
-    if (flattened.truncated) {
-      return 'Stopped at the first $kMaxUploadFiles files';
+  /// Confirms a large folder upload when [tree] passes the threshold or hits
+  /// the ceiling, announces anything left out, and enqueues the files (#6092).
+  Future<void> _uploadTreeResult(
+    DropFlattenResult tree,
+    String uploadPath, {
+    bool chooseDevice = false,
+  }) async {
+    if (tree.canceled) {
+      return;
     }
-    if (flattened.skippedTooDeep > 0) {
-      return 'Skipped ${flattened.skippedTooDeep} folders nested deeper '
-          'than $kMaxUploadDepth levels';
+
+    final note = uploadSkipNote(tree);
+    if (tree.uploads.isEmpty) {
+      if (!mounted) return;
+      showMessage(
+        context,
+        note == null ? 'No files to upload' : 'No files to upload — $note',
+      );
+      return;
     }
-    return null;
+
+    final needsConfirm = tree.needsConfirmation();
+    if (needsConfirm) {
+      if (!mounted) return;
+      final confirmed = await confirmAction(
+        context,
+        title: largeUploadConfirmTitle(tree.uploads.length),
+        message: largeUploadConfirmBody(tree),
+        confirmLabel: 'Upload',
+        keyPrefix: 'confirm_large_upload',
+      );
+      if (confirmed != true || !mounted) {
+        return;
+      }
+    }
+
+    final started = await _uploadPendingFiles(
+      tree.uploads,
+      uploadPath,
+      note: note,
+      chooseDevice: chooseDevice,
+    );
+    if (started && !needsConfirm && note != null && mounted) {
+      showMessage(context, note, duration: const Duration(seconds: 6));
+    }
   }
 
-  Future<void> _uploadPendingFiles(
+  Future<bool> _uploadPendingFiles(
     List<PendingUpload> pending,
     String uploadPath, {
     String? note,
     bool chooseDevice = false,
   }) async {
     if (pending.isEmpty) {
-      return;
+      return false;
     }
 
     final serial = await _destinationSerial(
       'upload your files',
       chooseDevice: chooseDevice,
     );
-    if (serial == null) return;
+    if (serial == null) return false;
 
     // Handed off rather than run here: an upload outlives the folder the user
     // started it from, so it cannot be owned by this State. Progress arrives
     // back through the listener wired up in initState.
-    UploadManager.instance.enqueue(
+    _uploadManager.enqueue(
       uploads: pending,
       uploadPath: uploadPath,
       serial: serialOrNull(serial),
       note: note,
     );
+    return true;
   }
 
   /// The serial of the one device the view is filtered to, or null when it
@@ -1265,19 +1277,8 @@ class _FileBrowserPageState extends State<FileBrowserPage>
     }
 
     try {
-      final uploads = await _controller.pickUploadFolder();
-      if (uploads.isEmpty) {
-        return;
-      }
-
-      await _uploadPendingFiles(
-        uploads,
-        _currentPath,
-        note: uploads.length >= kMaxUploadFiles
-            ? 'Stopped at the first $kMaxUploadFiles files'
-            : null,
-        chooseDevice: chooseDevice,
-      );
+      final tree = await _controller.pickUploadFolder();
+      await _uploadTreeResult(tree, _currentPath, chooseDevice: chooseDevice);
     } on MissingPluginException {
       if (!mounted) {
         return;
@@ -1386,16 +1387,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
         renderThumbnail: renderDroppedFileThumbnail,
       );
 
-      if (flattened.uploads.isEmpty) {
-        showMessage(context, 'No files to upload');
-        return;
-      }
-
-      await _uploadPendingFiles(
-        flattened.uploads,
-        uploadPath,
-        note: _capNote(flattened),
-      );
+      await _uploadTreeResult(flattened, uploadPath);
     } catch (e) {
       debugPrint('[file_browser_page.dart] Error in catch block: $e');
       if (mounted) {
@@ -2546,7 +2538,7 @@ class _FileBrowserPageState extends State<FileBrowserPage>
               onUploadFolderPressed: _controller.isFolderUploadSupported
                   ? _handleUploadFolderPressed
                   : null,
-              onCancelUploadPressed: UploadManager.instance.cancel,
+              onCancelUploadPressed: _uploadManager.cancel,
               onShowUploadProgressPressed: () =>
                   context.go(AppRoutes.settingsTab(SettingsTab.jobs)),
               onCreateFolderPressed: _handleCreateFolderPressed,

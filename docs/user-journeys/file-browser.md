@@ -134,6 +134,8 @@ Covers browsing, uploading, downloading, and managing files via the file browser
   sheet to open.
 - If the storage devices cannot be listed, nothing is uploaded and a message says so.
 - File appears in the listing after upload completes.
+- Dropping a folder walks its nested subfolders and preserves their structure; see JN-FB-068 for large-folder
+  confirmation and skip reporting.
 
 ---
 
@@ -1791,3 +1793,41 @@ carries are shown as the PDF draws them and are not imported. The highlight colo
 - Account passwords, auth keys, session cookies, and Bearer tokens are never accepted on `/dav/` — only per-device passwords.
 - Windows File Explorer caps individual network-drive downloads at 50 MB by default (`FileSizeLimitInBytes`); for larger transfers or flaky connections, use the Quark app.
 - Desktop metadata sidecars (`._*`, `.DS_Store`, `desktop.ini`, `Thumbs.db`) are stored cleanly for Finder and File Explorer without triggering unnecessary app refresh events.
+
+---
+
+### JN-FB-068: Upload a folder
+
+**Preconditions:** User is logged in on web or desktop (JN-AUTH-002). Two folders are available on the client device:
+one with 2,000 files or fewer, and one with more than 2,000 files (for example 51,204 photos and PDFs across nested
+subfolders).
+
+**Steps:**
+
+1. Navigate to `/files` (or any subfolder).
+2. Open **Upload** and choose **Folder** (or drag the smaller folder onto the file browser on web, JN-FB-007), then
+   select the folder of 2,000 files or fewer.
+3. Once that upload finishes, open **Upload** › **Folder** again (or drop the larger folder) and select the folder of
+   more than 2,000 files.
+4. Dismiss the confirmation dialog with **Cancel**.
+5. Select the large folder again, confirm **Upload**, watch the upload chip in the top bar, and tap **Upload** ›
+   **Cancel upload** partway through.
+
+**Expected result:**
+
+- In step 2, the upload begins right away with no confirmation dialog, preserving every file's nested folder structure
+  on the target storage device (JN-FB-006).
+- In step 3, before any file is sent, a confirmation dialog asks **Upload 51,204 files?** and notes that it can take
+  several hours and can be canceled at any time.
+- In step 4, **Cancel** closes the dialog and uploads nothing.
+- In step 5, **Upload** queues every file and the top bar upload chip counts progress against the real total
+  (`44/51204`).
+- **Cancel upload** drops the remaining queued files and shows a final report naming how many uploaded and how many
+  were not attempted.
+- Files are read and streamed only as each file's turn comes, never buffered all at once when the folder is picked or
+  dropped.
+- Nothing is dropped silently: any folder nested deeper than 16 levels, unreadable entry, or file past the 200,000-file
+  ceiling is counted in a message before or at the start of the upload (inside the confirmation dialog when one opens,
+  or in a notice as the upload starts) and repeated in the final upload report.
+
+**Notes:** Mobile clients do not offer a folder picker; iOS offers **Photos** alongside **Files** instead (JN-FB-026).
