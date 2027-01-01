@@ -292,6 +292,10 @@ HouseholdSheetContent buildHouseholdSheetContent(HouseholdSheetInput input) {
         value: _cleanLine(f.backupDrivesLocation),
       ),
       HouseholdSheetField(
+        label: 'Where the Backup Key is kept',
+        value: _cleanLine(f.backupKeyLocation),
+      ),
+      HouseholdSheetField(
         label: 'Where the sealed recovery phrase is kept, and whose it is',
         value: _cleanLine(f.recoveryPhraseLocation),
       ),
@@ -449,14 +453,14 @@ class _SheetSizes {
   double get label => dense ? 8 : 8.5;
   double get caption => dense ? 7.8 : 8.2;
   double get qrSize => dense ? 74 : 82;
-  double get blankLineHeight => dense ? 13 : 15;
-  double get gapXs => dense ? 2 : 3;
-  double get gapSm => dense ? 4 : 5.5;
-  double get gapMd => dense ? 7 : 9;
-  double get fieldBottom => dense ? 4.5 : 6;
-  double get stepBottom => dense ? 3.5 : 4.5;
-  double get cardPad => dense ? 8 : 10;
-  double get notePad => dense ? 5 : 6;
+  double get blankLineHeight => dense ? 11.5 : 13.5;
+  double get gapXs => dense ? 1.5 : 2.5;
+  double get gapSm => dense ? 3.5 : 4.5;
+  double get gapMd => dense ? 6 : 8;
+  double get fieldBottom => dense ? 3.5 : 5;
+  double get stepBottom => dense ? 3 : 4;
+  double get cardPad => dense ? 7 : 9;
+  double get notePad => dense ? 4.5 : 5.5;
 }
 
 pw.Widget _detailsCard(

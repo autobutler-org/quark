@@ -4,6 +4,7 @@ import '../core/quark_loader.dart';
 import '../theme/quark_tokens.dart';
 import 'data_protection_level.dart';
 import 'data_protection_meter.dart';
+import 'data_protection_status_card/backup_key_reminder_row.dart';
 
 /// The protection card: the level the Quark reported for the whole Quark,
 /// its sentence, one next step, and **Back up now**.
@@ -22,6 +23,8 @@ import 'data_protection_meter.dart';
 /// Key prefixes: `data_protection_card` on the frame,
 /// `data_protection_loading` on the loader, `data_protection_error` on the
 /// error line, `data_protection_sentence` on the sentence,
+/// `data_protection_backup_key_notice` on the unconfirmed Backup Key line,
+/// `data_protection_confirm_backup_key` on its action button,
 /// `data_protection_next_step` on the next step,
 /// `data_protection_back_up_now` on Back up now, and
 /// `data_protection_explain` on the explainer button.
@@ -46,6 +49,8 @@ class DataProtectionStatusCard extends StatelessWidget {
     this.onNextStep,
     this.onBackUpNow,
     this.onExplain,
+    this.backupKeyUnconfirmed = false,
+    this.onConfirmBackupKey,
     this.isLoading = false,
     this.error,
     super.key,
@@ -70,6 +75,14 @@ class DataProtectionStatusCard extends StatelessWidget {
   /// Called when "Why two backup drives?" is tapped. Null hides that button.
   final VoidCallback? onExplain;
 
+  /// Whether a completed backup exists and the Backup Key has not yet been
+  /// confirmed written down (#6086).
+  final bool backupKeyUnconfirmed;
+
+  /// Called when the admin taps the button to write down and confirm the
+  /// Backup Key. Null hides the notice row.
+  final VoidCallback? onConfirmBackupKey;
+
   /// Whether the first load is still in flight. A later refresh keeps [level]
   /// on screen.
   final bool isLoading;
@@ -85,6 +98,7 @@ class DataProtectionStatusCard extends StatelessWidget {
     final onExplain = this.onExplain;
     final onNextStep = this.onNextStep;
     final onBackUpNow = this.onBackUpNow;
+    final onConfirmBackupKey = this.onConfirmBackupKey;
     final nextStepLabel = this.nextStepLabel;
     final error = this.error;
     final sentence = this.sentence;
@@ -131,6 +145,9 @@ class DataProtectionStatusCard extends StatelessWidget {
             style: theme.textTheme.bodySmall?.copyWith(color: tokens.error),
           ),
         );
+      }
+      if (backupKeyUnconfirmed && onConfirmBackupKey != null) {
+        children.add(BackupKeyReminderRow(onConfirm: onConfirmBackupKey));
       }
       if (nextStepLabel != null && onNextStep != null) {
         children.add(

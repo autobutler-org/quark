@@ -217,6 +217,7 @@ class NotificationsController extends ChangeNotifier {
         const {
           'backup_completed',
           'backup_checked',
+          'backup_key_confirmed',
           'account_changed',
           'devices_changed',
           'feed_synced',

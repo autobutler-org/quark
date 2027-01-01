@@ -397,4 +397,32 @@ void main() {
       findsOneWidget,
     );
   });
+
+  // #6086: backup_key_unconfirmed reminds admins to write down the Backup Key.
+  testWidgets(
+    'backup_key_unconfirmed asks admin to write down the Backup Key',
+    (tester) async {
+      final opened = <AppNotification>[];
+      final controller = build(
+        () async => const [
+          AppNotification(
+            type: NotificationType.backupKeyUnconfirmed,
+            link: '/settings/storage',
+          ),
+        ],
+      );
+      await controller.load();
+      await pumpList(tester, controller, onOpen: opened.add);
+
+      expect(find.text('Write down your Backup Key'), findsOneWidget);
+      expect(
+        find.textContaining('16-word Backup Key on a new Quark'),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('notification_tile_backup_key_unconfirmed')),
+      );
+      expect(opened.single.link, '/settings/storage');
+    },
+  );
 }

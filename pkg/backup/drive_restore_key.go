@@ -3,6 +3,9 @@ package backup
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -244,4 +247,111 @@ func privateTempDir(dataDir string) (string, func(), error) {
 		return "", nil, fmt.Errorf("create the temp directory: %w", err)
 	}
 	return dir, func() { _ = os.RemoveAll(dir) }, nil
+}
+
+// backupKeyConfirmedSettingKey is the settings row recording that an admin
+// confirmed writing down this Quark's Backup Key (#6086). It never stores
+// the words themselves, only when it was confirmed and a one-way fingerprint
+// of the key bytes so generating or rotating the Backup Key clears it.
+const backupKeyConfirmedSettingKey = "backupKeyConfirmed"
+
+// BackupKeyConfirmation records when an admin confirmed writing down the
+// household's Backup Key. It never holds the key's words.
+type BackupKeyConfirmation struct {
+	ConfirmedAt    time.Time `json:"confirmedAt"`
+	KeyFingerprint string    `json:"keyFingerprint,omitempty"`
+}
+
+func backupKeyFingerprint(raw []byte) string {
+	h := sha256.New()
+	_, _ = h.Write([]byte("quark-backup-key-v1:"))
+	_, _ = h.Write(raw)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// ReadBackupKeyConfirmation returns the active Backup Key confirmation, or
+// nil when none was recorded or when the Backup Key on disk under dataDir
+// differs from the one that was confirmed (for example after rotation or
+// regeneration).
+func ReadBackupKeyConfirmation(ctx context.Context, queries db.Querier, dataDir string) (*BackupKeyConfirmation, error) {
+	if queries == nil {
+		return nil, nil
+	}
+	value, err := queries.GetSetting(ctx, backupKeyConfirmedSettingKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read backup key confirmation: %w", err)
+	}
+	var c BackupKeyConfirmation
+	if err := json.Unmarshal([]byte(value), &c); err != nil || c.ConfirmedAt.IsZero() {
+		return nil, nil
+	}
+	if dataDir != "" && c.KeyFingerprint != "" {
+		raw, err := readBackupKey(dataDir)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if backupKeyFingerprint(raw) != c.KeyFingerprint {
+			return nil, nil
+		}
+	}
+	return &c, nil
+}
+
+// IsBackupKeyConfirmed reports whether an admin has confirmed writing down
+// the current Backup Key.
+func IsBackupKeyConfirmed(ctx context.Context, queries db.Querier, dataDir string) (bool, error) {
+	c, err := ReadBackupKeyConfirmation(ctx, queries, dataDir)
+	return c != nil, err
+}
+
+// NeedsBackupKeyConfirmation reports whether at least one backup drive holds
+// a complete snapshot run and the current Backup Key has not been confirmed.
+func NeedsBackupKeyConfirmation(ctx context.Context, queries db.Querier, dataDir string) (bool, error) {
+	last, err := LastSnapshot(ctx, queries)
+	if err != nil || last.IsZero() {
+		return false, err
+	}
+	confirmed, err := IsBackupKeyConfirmed(ctx, queries, dataDir)
+	if err != nil {
+		return false, err
+	}
+	return !confirmed, nil
+}
+
+// ConfirmBackupKey records that an admin confirmed writing down the current
+// Backup Key. When dataDir is non-empty, it ensures the Backup Key exists and
+// binds the confirmation to its one-way fingerprint so rotating the key
+// clears confirmation automatically.
+func ConfirmBackupKey(ctx context.Context, queries db.Querier, dataDir string) (BackupKeyConfirmation, error) {
+	c := BackupKeyConfirmation{ConfirmedAt: time.Now().UTC()}
+	if dataDir != "" {
+		raw, err := EnsureBackupKey(dataDir)
+		if err != nil {
+			return BackupKeyConfirmation{}, err
+		}
+		c.KeyFingerprint = backupKeyFingerprint(raw)
+	}
+	encoded, err := json.Marshal(c)
+	if err != nil {
+		return BackupKeyConfirmation{}, err
+	}
+	if err := queries.SetSetting(ctx, db.SetSettingParams{Key: backupKeyConfirmedSettingKey, Value: string(encoded)}); err != nil {
+		return BackupKeyConfirmation{}, fmt.Errorf("record backup key confirmation: %w", err)
+	}
+	return c, nil
+}
+
+// ClearBackupKeyConfirmation clears any recorded Backup Key confirmation, for
+// example when a Backup Key is rotated or regenerated.
+func ClearBackupKeyConfirmation(ctx context.Context, queries db.Querier) error {
+	if err := queries.SetSetting(ctx, db.SetSettingParams{Key: backupKeyConfirmedSettingKey, Value: "{}"}); err != nil {
+		return fmt.Errorf("clear backup key confirmation: %w", err)
+	}
+	return nil
 }

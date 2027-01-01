@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/backup_runs_controller.dart';
 import 'package:quark/controllers/backup_schedule_controller.dart';
+import 'package:quark/controllers/drive_restore_status_controller.dart';
 import 'package:quark/controllers/file_browser_controller.dart';
 import 'package:quark/controllers/data_protection_controller.dart';
 import 'package:quark/controllers/drive_health_controller.dart';
+import 'package:quark/controllers/notifications_controller.dart';
 import 'package:quark/controllers/restore_chat_controller.dart';
 import 'package:quark/controllers/restore_library_controller.dart';
 import 'package:quark/controllers/restore_vault_controller.dart';
@@ -102,6 +104,7 @@ class _StorageTabState extends State<StorageTab>
   final Map<String, BackupJobStatus> _backupStatuses = {};
   Timer? _pollTimer;
   late final DataProtectionController _protection;
+  late final DriveRestoreStatusController _driveRestore;
   late final BackupRunsController _runs;
   late final BackupScheduleController _schedules;
   late final RestoreVaultController _restore;
@@ -110,11 +113,14 @@ class _StorageTabState extends State<StorageTab>
   late final bool _ownsRestoreChat;
   late final RestoreLibraryController _libraryRestore;
   late final bool _ownsRestoreLibrary;
+  bool _promptedBackupKeyThisVisit = false;
+  bool _backupKeyDialogOpen = false;
 
   @override
   void initState() {
     _protection = DataProtectionController(events: widget.events);
-    _protection.addListener(_onControllerChanged);
+    _protection.addListener(_onProtectionChanged);
+    _driveRestore = DriveRestoreStatusController();
     _runs = BackupRunsController(events: widget.events);
     _runs.addListener(_onControllerChanged);
     _schedules = BackupScheduleController(events: widget.events);
@@ -130,6 +136,62 @@ class _StorageTabState extends State<StorageTab>
 
   void _onControllerChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _onProtectionChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _maybePromptBackupKey();
+  }
+
+  void _maybePromptBackupKey() {
+    if (_promptedBackupKeyThisVisit || _backupKeyDialogOpen) return;
+    if (!AppSettings.instance.isAdmin.value) return;
+    if (_protection.status?.backupKeyNeedsConfirmation != true) return;
+    if (_driveRestore.restore != null) return;
+    _promptedBackupKeyThisVisit = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _backupKeyDialogOpen) return;
+      if (_protection.status?.backupKeyNeedsConfirmation != true) return;
+      unawaited(_openBackupKeyPrompt());
+    });
+  }
+
+  Future<void> _openBackupKeyPrompt() async {
+    if (_backupKeyDialogOpen || !mounted) return;
+    _backupKeyDialogOpen = true;
+    try {
+      await DriveRestorePanel.showBackupKeyDialog(
+        context,
+        _driveRestore,
+        requireConfirmation: true,
+        onConfirmed: _onBackupKeyConfirmed,
+      );
+    } finally {
+      _backupKeyDialogOpen = false;
+    }
+  }
+
+  void _onBackupKeyConfirmed() {
+    unawaited(_protection.load());
+    if (NotificationsController.instance.isSignedIn) {
+      unawaited(NotificationsController.instance.load());
+    }
+  }
+
+  void _openBackupSchedules() {
+    final devices = _devices;
+    final backupDrive = devices
+        ?.where((d) => d.role == 'snapshot-backup' && d.isEnabled)
+        .firstOrNull;
+    if (backupDrive != null) {
+      unawaited(_editSchedule(backupDrive));
+      return;
+    }
+    showMessage(
+      context,
+      'Plug in a backup drive and tap Schedule on its card to turn backups back on.',
+    );
   }
 
   @override
@@ -189,8 +251,9 @@ class _StorageTabState extends State<StorageTab>
   @override
   void dispose() {
     _pollTimer?.cancel();
-    _protection.removeListener(_onControllerChanged);
+    _protection.removeListener(_onProtectionChanged);
     _protection.dispose();
+    _driveRestore.dispose();
     _runs.removeListener(_onControllerChanged);
     _runs.dispose();
     _schedules.removeListener(_onControllerChanged);
@@ -799,7 +862,21 @@ class _StorageTabState extends State<StorageTab>
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    DriveRestorePanel(isAdmin: isAdmin),
+                    DriveRestorePanel(
+                      isAdmin: isAdmin,
+                      controller: _driveRestore,
+                      backupKeyConfirmed:
+                          _protection.status?.backupKeyConfirmed,
+                      onBackupKeyConfirmed: _onBackupKeyConfirmed,
+                      onOpenBackups: canManageHardware
+                          ? _openBackupSchedules
+                          : null,
+                      onOpenPeople: () =>
+                          context.go(AppRoutes.settingsTab(SettingsTab.people)),
+                      onOpenNetwork: () => context.go(
+                        AppRoutes.settingsTab(SettingsTab.network),
+                      ),
+                    ),
                     if (hardwareUnavailable != null)
                       Card(
                         key: const ValueKey(
@@ -835,6 +912,13 @@ class _StorageTabState extends State<StorageTab>
                             ? _backUpNow
                             : null,
                         onExplain: _showExplainer,
+                        backupKeyUnconfirmed:
+                            isAdmin &&
+                            (_protection.status?.backupKeyNeedsConfirmation ??
+                                false),
+                        onConfirmBackupKey: isAdmin
+                            ? _openBackupKeyPrompt
+                            : null,
                         isLoading: _protection.isLoading,
                         error: error == null
                             ? null

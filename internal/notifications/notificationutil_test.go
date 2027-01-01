@@ -24,8 +24,17 @@ import (
 
 // backedUp gives the drive serial the snapshot-backup role and one complete
 // run, completed at, scans it into the drive's run cache as an attached
-// drive's scan does, and returns the drive.
+// drive's scan does, confirms the Backup Key, and returns the drive.
 func backedUp(t *testing.T, queries db.Querier, serial string, at time.Time) vfs.VFS {
+	t.Helper()
+	drive := backedUpUnconfirmed(t, queries, serial, at)
+	if _, err := backup.ConfirmBackupKey(context.Background(), queries, ""); err != nil {
+		t.Fatal(err)
+	}
+	return drive
+}
+
+func backedUpUnconfirmed(t *testing.T, queries db.Querier, serial string, at time.Time) vfs.VFS {
 	t.Helper()
 	ctx := context.Background()
 	fake := backup.NewFakeResticRunner()
@@ -598,5 +607,37 @@ func TestList_OneAdminReturnsWithoutASecondAdmin(t *testing.T) {
 	}
 	if got := oneAdmin(t, asAdmin); len(got) != 1 {
 		t.Fatalf("one_admin after the second admin was disabled = %+v, want one", got)
+	}
+}
+
+func TestList_BackupKeyUnconfirmed(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	queries := dbtest.NewDB(t).Queries
+	dataDir := t.TempDir()
+
+	backedUpUnconfirmed(t, queries, "BK", now.Add(-time.Hour))
+
+	res, err := notifications.List(ctx, notifications.ListParams{
+		Queries: queries, IsAdmin: true, Now: now, DataDir: dataDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Notifications) != 1 || res.Notifications[0].Type != notifications.TypeBackupKeyUnconfirmed || res.Notifications[0].Link != notifications.BackupLink {
+		t.Fatalf("notifications = %+v, want backup_key_unconfirmed", res.Notifications)
+	}
+
+	if _, err := backup.ConfirmBackupKey(ctx, queries, dataDir); err != nil {
+		t.Fatal(err)
+	}
+	res, err = notifications.List(ctx, notifications.ListParams{
+		Queries: queries, IsAdmin: true, Now: now, DataDir: dataDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Notifications) != 0 {
+		t.Fatalf("notifications after confirm = %+v, want none", res.Notifications)
 	}
 }

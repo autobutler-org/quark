@@ -236,7 +236,9 @@ class _NotificationPreferencesCardState
             SettingsRow.toggle(
               key: const ValueKey('notification_toggle_backups'),
               title: const Text('Backup alerts'),
-              subtitle: const Text('Missing, stale, or failed.'),
+              subtitle: const Text(
+                'Missing, stale, failed, or unconfirmed key.',
+              ),
               value: controller.isGroupEnabled(NotificationType.backupTypes),
               onChanged: controller.isSaving
                   ? null

@@ -30,6 +30,9 @@ const (
 	// TypeBackupCheckFailed means the Quark's last check of a backup drive
 	// found its newest run damaged.
 	TypeBackupCheckFailed = usersettingsutil.NotificationTypeBackupCheckFailed
+	// TypeBackupKeyUnconfirmed means a backup drive holds a complete run and
+	// no admin has confirmed writing down the Backup Key (#6086).
+	TypeBackupKeyUnconfirmed = usersettingsutil.NotificationTypeBackupKeyUnconfirmed
 	// TypeFeedNewEntries means one or more opted-in feeds received new
 	// entries during a sync run.
 	TypeFeedNewEntries = usersettingsutil.NotificationTypeFeedNewEntries
@@ -179,6 +182,9 @@ type ListParams struct {
 	// CameraCards are the camera cards to offer an import from, as
 	// [camera.Offers] lists them.
 	CameraCards []camera.Offer
+	// DataDir overrides where the Backup Key lives on disk, for checking
+	// whether a recorded Backup Key confirmation matches the active key.
+	DataDir string
 }
 
 // ListResult is an account's current notifications.
@@ -247,6 +253,18 @@ func List(ctx context.Context, params ListParams) (ListResult, error) {
 		if (last.IsZero() || params.Now.Sub(last) >= BackupStaleAfter) &&
 			!slices.Contains(params.Disabled, backupNotification.Type) {
 			result.Notifications = append(result.Notifications, backupNotification)
+		}
+		if !last.IsZero() && !slices.Contains(params.Disabled, TypeBackupKeyUnconfirmed) {
+			confirmed, err := backup.IsBackupKeyConfirmed(ctx, params.Queries, params.DataDir)
+			if err != nil {
+				return ListResult{}, fmt.Errorf("list notifications: %w", err)
+			}
+			if !confirmed {
+				result.Notifications = append(result.Notifications, Notification{
+					Type: TypeBackupKeyUnconfirmed,
+					Link: BackupLink,
+				})
+			}
 		}
 		if !slices.Contains(params.Disabled, TypeBackupCheckFailed) {
 			failed, err := backup.FailedChecks(ctx, params.Queries)

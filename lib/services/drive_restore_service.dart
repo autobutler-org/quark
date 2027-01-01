@@ -105,14 +105,46 @@ class DriveRestoreService with AuthenticatedService {
     return DriveRestoreStatus.fromJson(_read(response, 'check the restore'));
   }
 
-  /// Stops [status] from reporting a restore whose files are all back.
+  /// Stops [status] from reporting a restore whose files are all back,
+  /// returning the updated status (with `checklistDismissed` set when items
+  /// still remain on the post-restore checklist).
   ///
   /// api: POST /api/v1/storage/drive-restore/dismiss
-  static Future<void> dismiss() async {
+  static Future<DriveRestoreStatus> dismiss() async {
     final response = await instance.authenticatedPost(
       apiBaseUri.resolve('$apiBasePath/storage/drive-restore/dismiss'),
     );
-    _read(response, 'dismiss the restore');
+    return DriveRestoreStatus.fromJson(_read(response, 'dismiss the restore'));
+  }
+
+  /// Reopens a dismissed finished restore's post-restore checklist while
+  /// items remain undone (#6086).
+  ///
+  /// api: POST /api/v1/storage/drive-restore/reopen
+  static Future<DriveRestoreStatus> reopen() async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.resolve('$apiBasePath/storage/drive-restore/reopen'),
+    );
+    return DriveRestoreStatus.fromJson(
+      _read(response, 'reopen the restore checklist'),
+    );
+  }
+
+  /// Marks one post-restore checklist [item] as [done] or undone (#6086).
+  ///
+  /// api: PUT /api/v1/storage/drive-restore/checklist
+  static Future<DriveRestoreStatus> setChecklistItem({
+    required String item,
+    required bool done,
+  }) async {
+    final response = await instance.authenticatedPut(
+      apiBaseUri.resolve('$apiBasePath/storage/drive-restore/checklist'),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'item': item, 'done': done}),
+    );
+    return DriveRestoreStatus.fromJson(
+      _read(response, 'update the restore checklist'),
+    );
   }
 
   /// Reads this Quark's Backup Key, re-confirmed with the admin's login
@@ -141,6 +173,17 @@ class DriveRestoreService with AuthenticatedService {
       for (final word in body['words'] as List? ?? const [])
         if (word is String) word,
     ];
+  }
+
+  /// Records that an admin verified writing down this Quark's Backup Key
+  /// (#6086). Never sends the words themselves.
+  ///
+  /// api: POST /api/v1/storage/backup-key/confirm
+  static Future<void> confirmBackupKey() async {
+    final response = await instance.authenticatedPost(
+      apiBaseUri.resolve('$apiBasePath/storage/backup-key/confirm'),
+    );
+    _read(response, 'confirm the Backup Key');
   }
 
   /// api: none

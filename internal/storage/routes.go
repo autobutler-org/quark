@@ -45,6 +45,14 @@ type Deps struct {
 }
 
 // dataDir is the Quark's data directory.
+func (r *router) dataDir() string {
+	if r.deps.DataDir != "" {
+		return r.deps.DataDir
+	}
+	return storageutil.GetDataDir()
+}
+
+// dataDir is the Quark's data directory.
 func (r *adminRouter) dataDir() string {
 	if r.deps.DataDir != "" {
 		return r.deps.DataDir
@@ -262,7 +270,7 @@ var routeOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /storage/protection": {
 		Summary:     "Get data protection status",
-		Description: "Reports how protected the files are, per drive. A data drive is every connected drive that is not a snapshot-backup drive: built-in storage, the default-storage drive, and unassigned drives. A backup drive is every snapshot-backup drive, connected or not. A backup drive's copy of a data drive is its newest restic snapshot that holds that data drive, dated when the backup completed. An attached backup drive's snapshots are read on every request, and a backup drive that is away answers from the scan cached when it was last attached; one never scanned has no copies. A copy counts when the backup drive's health verdict is not replace-soon, the Quark's last check of the backup drive did not fail after the copy was made, the copy is inside 30 days, and the backup drive is on a different physical disk from the data drive; two partitions of one backup disk count once per data drive. A data drive with no counting copy is unprotected, one is basic, and two or more is protected. level is the weakest data drive's. sentence is one plain sentence. nextStep is start-backup when a backup drive could give the weakest data drive another counting copy, assign-backup-role when none can, and keep-one-elsewhere when every data drive is protected. dataDrives lists each data drive's copies with whether each counts and why not. backupDrives lists each backup drive's state (retired, receiving, away, no-copies, current, or behind, first match wins), the data drives it holds, and lastCheck, the Quark's last check of it (checkedAt and passed), null when never checked. The Quark checks the newest run of each attached backup drive on its own, as POST /storage/devices/snapshot-backup/verify does without full, after a backup onto it completes and at most once a week otherwise; a drive that is away keeps its last result. copies is how many copies of the weakest data drive count, and lastCheckedAt the oldest last check of the drives holding them, null when there are none or one was never checked. Every account may read this. Refetch when a backup completes or fails (backup_completed, backup_failed) and when a check finishes (backup_checked, which reaches every account).",
+		Description: "Reports how protected the files are, per drive. A data drive is every connected drive that is not a snapshot-backup drive: built-in storage, the default-storage drive, and unassigned drives. A backup drive is every snapshot-backup drive, connected or not. A backup drive's copy of a data drive is its newest restic snapshot that holds that data drive, dated when the backup completed. An attached backup drive's snapshots are read on every request, and a backup drive that is away answers from the scan cached when it was last attached; one never scanned has no copies. A copy counts when the backup drive's health verdict is not replace-soon, the Quark's last check of the backup drive did not fail after the copy was made, the copy is inside 30 days, and the backup drive is on a different physical disk from the data drive; two partitions of one backup disk count once per data drive. A data drive with no counting copy is unprotected, one is basic, and two or more is protected. level is the weakest data drive's. sentence is one plain sentence. nextStep is start-backup when a backup drive could give the weakest data drive another counting copy, assign-backup-role when none can, and keep-one-elsewhere when every data drive is protected. dataDrives lists each data drive's copies with whether each counts and why not. backupDrives lists each backup drive's state (retired, receiving, away, no-copies, current, or behind, first match wins), the data drives it holds, and lastCheck, the Quark's last check of it (checkedAt and passed), null when never checked. The Quark checks the newest run of each attached backup drive on its own, as POST /storage/devices/snapshot-backup/verify does without full, after a backup onto it completes and at most once a week otherwise; a drive that is away keeps its last result. copies is how many copies of the weakest data drive count, and lastCheckedAt the oldest last check of the drives holding them, null when there are none or one was never checked. backupKeyConfirmed is whether an admin has confirmed writing down the current Backup Key, and backupKeyNeedsConfirmation is true while at least one backup drive holds a complete run and the key has not been confirmed (#6086). Every account may read this. Refetch when a backup completes or fails (backup_completed, backup_failed), when a check finishes (backup_checked, which reaches every account), and when the Backup Key is confirmed (backup_key_confirmed).",
 		Tags:        []string{"storage"},
 		Response:    ProtectionStatus{},
 		Errors:      []int{500},
@@ -311,7 +319,10 @@ func (r *adminRouter) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("POST", "/storage/offsite/backup", r.startOffsiteBackup),
 	}, routeOps), serverutil.AttachOperations([]*serverutil.Route{
 		serverutil.ApiRoute("POST", "/storage/drive-restore/dismiss", r.dismissDriveRestore),
+		serverutil.ApiRoute("POST", "/storage/drive-restore/reopen", r.reopenDriveRestore),
+		serverutil.ApiRoute("PUT", "/storage/drive-restore/checklist", r.setDriveRestoreChecklistItem),
 		serverutil.ApiRoute("POST", "/storage/backup-key", r.showBackupKey, serverutil.WithAuthRateLimit()),
+		serverutil.ApiRoute("POST", "/storage/backup-key/confirm", r.confirmBackupKey),
 	}, driveRestoreOps)...)
 }
 

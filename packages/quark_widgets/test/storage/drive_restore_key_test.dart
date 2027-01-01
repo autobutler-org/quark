@@ -230,5 +230,113 @@ void main() {
       );
       expect(closed, 1);
     });
+
+    testBothViewports(
+      'confirmation mode shows purpose sentence, words, and sampled-word check',
+      (tester, size) async {
+        final events = <String>[];
+        // Step 1: password prompt with purpose sentence and Not now.
+        await pumpAt(
+          tester,
+          DriveRestoreKeyReveal(
+            requireConfirmation: true,
+            onSubmit: (p) => events.add('submit $p'),
+            onClose: () => events.add('not-now'),
+          ),
+          size: size,
+        );
+
+        expect(find.text('Write down your Backup Key'), findsOneWidget);
+        expect(
+          find.textContaining(
+            'If this Quark is ever lost, these words bring everything back on a new one.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Not now'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expectNoClippedText(tester);
+
+        // Step 2: 16 words with I wrote it down + Not now.
+        await pumpAt(
+          tester,
+          DriveRestoreKeyReveal(
+            words: words,
+            requireConfirmation: true,
+            checkIndexes: const [2, 7, 13],
+            onSubmit: (_) {},
+            onContinueToCheck: () => events.add('continue'),
+            onClose: () => events.add('not-now'),
+          ),
+          size: size,
+        );
+
+        expect(find.text('1. abandon'), findsOneWidget);
+        expect(find.text('16. acid'), findsOneWidget);
+        expect(find.text('I wrote it down'), findsOneWidget);
+        expect(find.text('Not now'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('drive_restore_reveal_continue')),
+        );
+        expect(events, ['continue']);
+        expect(tester.takeException(), isNull);
+        expectNoClippedText(tester);
+
+        // Step 3: sampled-word check hides the 16 words and reports typed answers.
+        List<String>? confirmedTyped;
+        await pumpAt(
+          tester,
+          DriveRestoreKeyReveal(
+            words: words,
+            requireConfirmation: true,
+            confirming: true,
+            checkIndexes: const [2, 7, 13],
+            checkError:
+                'Word 3 does not match. Check your paper and try again.',
+            onSubmit: (_) {},
+            onBackToWords: () => events.add('back'),
+            onConfirmWords: (typed) => confirmedTyped = typed,
+            onClose: () => events.add('not-now'),
+          ),
+          size: size,
+        );
+
+        expect(
+          find.byKey(const ValueKey('drive_restore_reveal_word_1')),
+          findsNothing,
+        );
+        expect(find.text('Word 3'), findsOneWidget);
+        expect(find.text('Word 8'), findsOneWidget);
+        expect(find.text('Word 14'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('drive_restore_reveal_check_error')),
+          findsOneWidget,
+        );
+
+        await tester.enterText(
+          find.byKey(const ValueKey('drive_restore_reveal_check_3')),
+          '  Able ',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('drive_restore_reveal_check_8')),
+          'abstract',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('drive_restore_reveal_check_14')),
+          'ACCUSE',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('drive_restore_reveal_confirm')),
+        );
+        expect(confirmedTyped, ['able', 'abstract', 'accuse']);
+
+        await tester.tap(
+          find.byKey(const ValueKey('drive_restore_reveal_back')),
+        );
+        expect(events, ['continue', 'back']);
+        expect(tester.takeException(), isNull);
+        expectNoClippedText(tester);
+      },
+    );
   });
 }

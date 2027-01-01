@@ -105,6 +105,7 @@ class NotificationsList extends StatelessWidget {
                   NotificationType.calendarReminder =>
                     QuarkIcons.calendar_month_outlined,
                   NotificationType.oneAdmin => QuarkIcons.shield_outlined,
+                  NotificationType.backupKeyUnconfirmed => QuarkIcons.key,
                   NotificationType.photoComments => QuarkIcons.forum_outlined,
                   NotificationType.accountActivity ||
                   NotificationType.householdActivity =>

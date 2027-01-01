@@ -527,4 +527,22 @@ void main() {
     expect(controller.quietHours.utcOffsetMinutes, -300);
     expect(storedQuietHours.utcOffsetMinutes, -300);
   });
+
+  test('backup_key_confirmed event refetches notifications', () async {
+    session.value = 'token';
+    served = const [
+      AppNotification(
+        type: NotificationType.backupKeyUnconfirmed,
+        link: '/settings/storage',
+      ),
+    ];
+    final controller = build()..start();
+    await pumpEventQueue();
+    expect(controller.notifications, hasLength(1));
+
+    served = const [];
+    events.add(const FileEvent(kind: 'backup_key_confirmed', path: ''));
+    await pumpEventQueue();
+    expect(controller.notifications, isEmpty);
+  });
 }

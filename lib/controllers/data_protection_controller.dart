@@ -125,6 +125,7 @@ class DataProtectionController extends ChangeNotifier with SafeNotifier {
         event.kind != 'backup_failed' &&
         event.kind != 'backup_checked' &&
         event.kind != 'backup_deleted' &&
+        event.kind != 'backup_key_confirmed' &&
         event.kind != 'resync') {
       return;
     }

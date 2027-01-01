@@ -940,6 +940,7 @@ func FilterEvent(params FilterEventParams) FilterEventResult {
 		return FilterEventResult{Event: evt, Deliver: true}
 	case eventbus.EventBackupStarted, eventbus.EventBackupProgress, eventbus.EventBackupCompleted,
 		eventbus.EventBackupFailed, eventbus.EventBackupDeleted, eventbus.EventBackupScheduleChanged,
+		eventbus.EventBackupKeyConfirmed,
 		eventbus.EventDevicesChanged, eventbus.EventAutoUpdateSettingsChanged,
 		eventbus.EventAutoUpdateStatusChanged, eventbus.EventBluetoothChanged:
 		return FilterEventResult{}
