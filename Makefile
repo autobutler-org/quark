@@ -603,6 +603,17 @@ test/unit/frontend/macos: check/frontend/macos ## Run the folder backup tests th
 	flutter test test/services/computer_folder_watcher_test.dart test/services/computer_folder_access_test.dart \
 		test/services/computer_backup_files_test.dart test/utils/cloud_only_file_test.dart
 
+.PHONY: test/unit/frontend/android
+test/unit/frontend/android: generate/frontend/sbom ## Run the Android native JUnit tests
+	if [ ! -x android/gradlew ]; then
+		flutter build apk --config-only
+	fi
+	cd android && ./gradlew :app:testDebugUnitTest
+
+.PHONY: test/unit/frontend/ios
+test/unit/frontend/ios: ## Run the iOS native XCTest suite
+	./scripts/test-ios-native.bash
+
 .PHONY: check/frontend/macos
 check/frontend/macos: ## Check that this machine can build the macOS desktop app
 	if [ "$(UNAME_S)" != "Darwin" ]; then
