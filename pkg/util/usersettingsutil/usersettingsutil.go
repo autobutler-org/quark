@@ -45,6 +45,10 @@ const (
 	// NotificationTypeBackupCheckFailed means the Quark's last check of a
 	// backup drive found its newest run damaged (#4447).
 	NotificationTypeBackupCheckFailed NotificationType = "backup_check_failed"
+	// NotificationTypeBackupKeyUnconfirmed means a backup drive holds a
+	// complete run and no admin has confirmed writing down the Backup Key
+	// (#6086).
+	NotificationTypeBackupKeyUnconfirmed NotificationType = "backup_key_unconfirmed"
 	// NotificationTypeFeedNewEntries means one or more opted-in feeds received
 	// new entries during a sync run (#3717).
 	NotificationTypeFeedNewEntries NotificationType = "feed_new_entries"
@@ -78,7 +82,7 @@ const (
 // NotificationTypes returns every notification type.
 func NotificationTypes() []NotificationType {
 	return []NotificationType{
-		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeFeedNewEntries,
+		NotificationTypeBackupDue, NotificationTypeBackupStale, NotificationTypeCameraCard, NotificationTypeBackupCheckFailed, NotificationTypeBackupKeyUnconfirmed, NotificationTypeFeedNewEntries,
 		NotificationTypeCalendarReminder, NotificationTypeOneAdmin,
 		NotificationTypeOffsiteBackupFailed, NotificationTypeOffsiteBackupStale, NotificationTypePhotoComments,
 		NotificationTypeAccountActivity, NotificationTypeHouseholdActivity,

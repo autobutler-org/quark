@@ -12,6 +12,7 @@ class HouseholdSheetFields {
   const HouseholdSheetFields({
     this.quarkLocation = '',
     this.backupDrivesLocation = '',
+    this.backupKeyLocation = '',
     this.recoveryPhraseLocation = '',
     this.internetContractHolder = '',
     this.internetBoxLoginHolder = '',
@@ -24,6 +25,9 @@ class HouseholdSheetFields {
 
   /// Where the backup drives are kept.
   final String backupDrivesLocation;
+
+  /// Where the sealed Backup Key envelope is kept (never the words themselves).
+  final String backupKeyLocation;
 
   /// Where the sealed recovery phrase envelope is kept, and whose it is.
   final String recoveryPhraseLocation;
@@ -47,6 +51,7 @@ class HouseholdSheetFields {
       other is HouseholdSheetFields &&
           other.quarkLocation == quarkLocation &&
           other.backupDrivesLocation == backupDrivesLocation &&
+          other.backupKeyLocation == backupKeyLocation &&
           other.recoveryPhraseLocation == recoveryPhraseLocation &&
           other.internetContractHolder == internetContractHolder &&
           other.internetBoxLoginHolder == internetBoxLoginHolder &&
@@ -57,6 +62,7 @@ class HouseholdSheetFields {
   int get hashCode => Object.hash(
     quarkLocation,
     backupDrivesLocation,
+    backupKeyLocation,
     recoveryPhraseLocation,
     internetContractHolder,
     internetBoxLoginHolder,

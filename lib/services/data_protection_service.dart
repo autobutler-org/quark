@@ -175,6 +175,8 @@ class DataProtectionStatus {
     required this.action,
     this.dataDrives = const [],
     this.backupDrives = const [],
+    this.backupKeyConfirmed,
+    this.backupKeyNeedsConfirmation = false,
   });
 
   /// Parses the JSON body of `GET /api/v1/storage/protection`.
@@ -225,6 +227,9 @@ class DataProtectionStatus {
             lastCheck: _check(item['lastCheck']),
           ),
       ],
+      backupKeyConfirmed: json['backupKeyConfirmed'] as bool?,
+      backupKeyNeedsConfirmation:
+          json['backupKeyNeedsConfirmation'] as bool? ?? false,
     );
   }
 
@@ -243,6 +248,14 @@ class DataProtectionStatus {
 
   /// Every snapshot-backup drive, connected or not.
   final List<DataProtectionBackupDrive> backupDrives;
+
+  /// Whether an admin has confirmed writing down the current Backup Key, or
+  /// null when an older Quark did not report this field (#6086).
+  final bool? backupKeyConfirmed;
+
+  /// True while at least one backup drive holds a complete run and the
+  /// current Backup Key has not been confirmed yet (#6086).
+  final bool backupKeyNeedsConfirmation;
 
   /// The data drive with [serial], or null when it is not one.
   DataProtectionDataDrive? dataDrive(String serial) =>

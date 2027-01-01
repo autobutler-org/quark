@@ -15,6 +15,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupStale => 'Your backup is out of date',
     NotificationType.cameraCard => 'Camera card connected',
     NotificationType.backupCheckFailed => 'A backup failed its check',
+    NotificationType.backupKeyUnconfirmed => 'Write down your Backup Key',
     NotificationType.feedNewEntries => 'New feed articles',
     NotificationType.calendarReminder => 'Calendar reminder',
     NotificationType.oneAdmin => 'Name a second adult',
@@ -33,6 +34,7 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.backupStale => 'Backup out of date',
     NotificationType.cameraCard => 'Camera card connected',
     NotificationType.backupCheckFailed => 'Backup failed its check',
+    NotificationType.backupKeyUnconfirmed => 'Backup Key not written down',
     NotificationType.feedNewEntries => 'New feed articles',
     NotificationType.calendarReminder => 'Calendar reminders',
     NotificationType.oneAdmin => 'Only one admin',
@@ -50,6 +52,8 @@ extension NotificationTypeCopy on NotificationType {
     NotificationType.cameraCard =>
       'When a camera card with new photos is connected.',
     NotificationType.backupCheckFailed => 'When a backup fails verification.',
+    NotificationType.backupKeyUnconfirmed =>
+      'When a backup exists and the Backup Key has not been confirmed.',
     NotificationType.feedNewEntries => 'When opted-in feeds have new articles.',
     NotificationType.calendarReminder =>
       'When calendar event reminders are due.',
@@ -109,6 +113,9 @@ extension AppNotificationCopy on AppNotification {
             'Open Storage to back up again.',
       NotificationType.backupCheckFailed =>
         'Unreadable backup found. Open Storage to back up again.',
+      NotificationType.backupKeyUnconfirmed =>
+        'Your backup drives need the 16-word Backup Key on a new Quark. '
+            'Open Storage to write it down.',
       NotificationType.feedNewEntries => feedEntriesSummary(
         entryCount: entryCount,
         feedCount: feedCount,

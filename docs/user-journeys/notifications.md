@@ -2,7 +2,7 @@
 
 Covers the notifications a Quark has for an account: the bell in every main page's top bar, the list it opens, and
 the Settings switch that turns a type off. The types today are the admin-only backup and camera reminders
-(`backup_due`, `backup_stale`, `backup_check_failed`, `camera_card`), the admin-only reminders about the copy kept
+(`backup_due`, `backup_stale`, `backup_check_failed`, `backup_key_unconfirmed`, `camera_card`), the admin-only reminders about the copy kept
 away from home (`offsite_backup_failed`, `offsite_backup_stale`), the admin-only reminder to name a second admin
 (`one_admin`) and the admin-only notice of what another admin did to an account (`household_activity`), plus
 per-account batched feed notifications (`feed_new_entries`), shared-album photo comment notifications

@@ -16,6 +16,7 @@ import (
 	"github.com/autobutler-org/quark/internal/testkit"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/settingsutil"
 	"github.com/autobutler-org/quark/pkg/vfs"
@@ -244,5 +245,100 @@ func TestDriveRestore_RefusalsOverHTTP(t *testing.T) {
 	}
 	if q.accounts(t) != 0 {
 		t.Errorf("refused restores left %d accounts", q.accounts(t))
+	}
+}
+
+// Confirming the Backup Key records confirmation, publishes an event, and
+// ticks off the post-restore checklist's backup-key step; checklist items can
+// be toggled, dismissed while incomplete, reopened, and permanently dismissed
+// once every item is done (#6086).
+func TestDriveRestore_ChecklistAndBackupKeyConfirmationOverHTTP(t *testing.T) {
+	t.Parallel()
+	q := newReplacementQuark(t)
+	bus, sub := testkit.NewEventBus(t)
+	q.deps.EventBus = bus
+
+	if code, _ := q.post("restore", q.key); code != http.StatusAccepted {
+		t.Fatalf("restore = %d, want 202", code)
+	}
+	admin, err := q.database.Queries.GetUserByUsername(context.Background(), "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signedIn := testkit.NewTestEngine(
+		testkit.WithUser(admin.ID, "admin"),
+		testkit.WithPrincipal(accessutil.Principal{UserID: admin.ID, IsAdmin: true}),
+		testkit.WithRouter(storage.NewRouter(q.deps), storage.NewAdminRouter(q.deps)),
+	)
+
+	// Checklist updates are refused while files are still copying.
+	early := testkit.DoJSON(signedIn, http.MethodPut, "/api/v1/storage/drive-restore/checklist",
+		map[string]any{"item": backup.ChecklistItemBackups, "done": true})
+	if early.Code != http.StatusConflict {
+		t.Fatalf("checklist while copying = %d, want 409", early.Code)
+	}
+
+	var params string
+	if err := q.database.Db.QueryRow(`SELECT params FROM jobs WHERE kind = $1`, backup.DriveRestoreKind).Scan(&params); err != nil {
+		t.Fatal(err)
+	}
+	handler := backup.NewDriveRestoreHandler(backup.NewDriveRestoreHandlerParams{
+		Database: q.database, Registry: q.deps.VFSRegistry, DataDir: q.deps.DataDir,
+	})
+	if err := handler.Run(context.Background(), []byte(params), func(float64) {}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unknown item is rejected with 400.
+	bad := testkit.DoJSON(signedIn, http.MethodPut, "/api/v1/storage/drive-restore/checklist",
+		map[string]any{"item": "unknown", "done": true})
+	if bad.Code != http.StatusBadRequest {
+		t.Errorf("unknown checklist item = %d, want 400", bad.Code)
+	}
+
+	// Confirming the Backup Key publishes backup_key_confirmed and ticks off backup-key.
+	confirmed := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/backup-key/confirm", nil)
+	if confirmed.Code != http.StatusOK || decodeBody(confirmed.Body.String())["confirmed"] != true {
+		t.Fatalf("confirm backup key = %d %s", confirmed.Code, confirmed.Body.String())
+	}
+	select {
+	case evt := <-sub:
+		if evt.Kind != eventbus.EventBackupKeyConfirmed {
+			t.Errorf("event = %q, want %q", evt.Kind, eventbus.EventBackupKeyConfirmed)
+		}
+	default:
+		t.Error("expected EventBackupKeyConfirmed to be published")
+	}
+
+	status := decodeBody(testkit.DoGet(signedIn, "/api/v1/storage/drive-restore").Body.String())
+	if done, _ := status["checklistDone"].([]any); len(done) != 1 || done[0] != backup.ChecklistItemBackupKey {
+		t.Fatalf("checklistDone after confirm = %v, want [%s]", done, backup.ChecklistItemBackupKey)
+	}
+
+	// Dismissing while items remain sets checklistDismissed so Storage can reopen it.
+	dismissed := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/drive-restore/dismiss", nil)
+	if body := decodeBody(dismissed.Body.String()); dismissed.Code != http.StatusOK || body["restored"] != false || body["checklistDismissed"] != true {
+		t.Fatalf("dismiss with remaining items = %d %s", dismissed.Code, dismissed.Body.String())
+	}
+
+	reopened := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/drive-restore/reopen", nil)
+	if body := decodeBody(reopened.Body.String()); reopened.Code != http.StatusOK || body["restored"] != true || body["checklistDismissed"] != nil {
+		t.Fatalf("reopen = %d %s", reopened.Code, reopened.Body.String())
+	}
+
+	// Tick the remaining items and dismiss: checklistDismissed stays false and reopen is refused.
+	for _, item := range []string{backup.ChecklistItemBackups, backup.ChecklistItemSignIn, backup.ChecklistItemRemoteAccess} {
+		w := testkit.DoJSON(signedIn, http.MethodPut, "/api/v1/storage/drive-restore/checklist",
+			map[string]any{"item": item, "done": true})
+		if w.Code != http.StatusOK {
+			t.Fatalf("tick %s = %d %s", item, w.Code, w.Body.String())
+		}
+	}
+	finalDismiss := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/drive-restore/dismiss", nil)
+	if body := decodeBody(finalDismiss.Body.String()); finalDismiss.Code != http.StatusOK || body["restored"] != false || body["checklistDismissed"] == true {
+		t.Fatalf("final dismiss = %d %s", finalDismiss.Code, finalDismiss.Body.String())
+	}
+	if cantReopen := testkit.DoJSON(signedIn, http.MethodPost, "/api/v1/storage/drive-restore/reopen", nil); cantReopen.Code != http.StatusConflict {
+		t.Errorf("reopen after all items done = %d, want 409", cantReopen.Code)
 	}
 }

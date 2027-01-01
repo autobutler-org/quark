@@ -18,6 +18,10 @@ enum NotificationType {
   /// (#4447).
   backupCheckFailed('backup_check_failed'),
 
+  /// A backup drive holds a complete run and no admin has confirmed writing
+  /// down the Backup Key (#6086).
+  backupKeyUnconfirmed('backup_key_unconfirmed'),
+
   /// Opted-in feeds synced new entries (#3717).
   feedNewEntries('feed_new_entries'),
 
@@ -60,12 +64,13 @@ enum NotificationType {
       this != accountActivity;
 
   /// All backup-related notification types managed by the single Backup alerts
-  /// switch in Settings (#5469), preserving wire compatibility with the five
+  /// switch in Settings (#5469, #6086), preserving wire compatibility with the
   /// server keys.
   static const List<NotificationType> backupTypes = [
     backupDue,
     backupStale,
     backupCheckFailed,
+    backupKeyUnconfirmed,
     offsiteBackupFailed,
     offsiteBackupStale,
   ];

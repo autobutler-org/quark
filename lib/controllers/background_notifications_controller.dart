@@ -424,6 +424,7 @@ class BackgroundNotificationsController {
       'backup_stale:${n.lastBackupAt?.toUtc().toIso8601String() ?? ''}',
     NotificationType.backupCheckFailed =>
       'backup_check_failed:${n.deviceSerial}:${n.checkedAt?.toUtc().toIso8601String() ?? ''}',
+    NotificationType.backupKeyUnconfirmed => 'backup_key_unconfirmed',
     NotificationType.offsiteBackupFailed =>
       'offsite_backup_failed:${n.failure}:${n.checkedAt?.toUtc().toIso8601String() ?? ''}',
     NotificationType.offsiteBackupStale =>
@@ -458,6 +459,10 @@ class BackgroundNotificationsController {
       NotificationType.backupCheckFailed => (
         'Backup check failed',
         'A backup drive reported damaged data.',
+      ),
+      NotificationType.backupKeyUnconfirmed => (
+        'Write down your Backup Key',
+        'Open Storage to write down the 16-word Backup Key.',
       ),
       NotificationType.offsiteBackupFailed => (
         'Off-site backup failed',

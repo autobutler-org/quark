@@ -42,6 +42,11 @@ const (
 	// empty. Unlike the other backup events it reaches every account, since
 	// everyone sees the protection line it changes.
 	EventBackupChecked EventKind = "backup_checked"
+	// EventBackupKeyConfirmed fires when an admin confirms they wrote down
+	// this Quark's Backup Key (#6086), so every admin session clears its
+	// reminder and Storage protection card prompt. Path and Data are empty.
+	// Like the other backup events it reaches admins only.
+	EventBackupKeyConfirmed EventKind = "backup_key_confirmed"
 	// EventDevicesChanged fires when a drive is plugged in, mounted, ejected
 	// or removed, so an admin's app can offer a camera card's photos at once
 	// (#4186). Path and Data are empty. Like the backup events it reaches

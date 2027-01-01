@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/internal/camera"
+	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
 	"github.com/autobutler-org/quark/pkg/util/deviceutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
@@ -207,6 +208,13 @@ type ProtectionStatus struct {
 	DataDrives []ProtectionDataDrive `json:"dataDrives"`
 	// BackupDrives lists every snapshot-backup drive, connected or not.
 	BackupDrives []ProtectionBackupDrive `json:"backupDrives"`
+	// BackupKeyConfirmed is whether an admin has confirmed writing down the
+	// current Backup Key (#6086).
+	BackupKeyConfirmed bool `json:"backupKeyConfirmed"`
+	// BackupKeyNeedsConfirmation is true while at least one backup drive
+	// holds a complete run and the current Backup Key is not yet confirmed
+	// (#6086).
+	BackupKeyNeedsConfirmation bool `json:"backupKeyNeedsConfirmation"`
 }
 
 // ProtectionDataDrive is one drive holding files, and the copies of it.
@@ -265,5 +273,16 @@ func (r *router) getProtectionStatus(c *gin.Context) *serverutil.Response {
 	if err != nil {
 		return serverutil.InternalServerError(err)
 	}
-	return serverutil.Ok().WithData(protectionResponse(result))
+	resp := protectionResponse(result)
+	confirmed, err := backup.IsBackupKeyConfirmed(c.Request.Context(), r.deps.Database.Queries, r.dataDir())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	needsConfirm, err := backup.NeedsBackupKeyConfirmation(c.Request.Context(), r.deps.Database.Queries, r.dataDir())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	resp.BackupKeyConfirmed = confirmed
+	resp.BackupKeyNeedsConfirmation = needsConfirm
+	return serverutil.Ok().WithData(resp)
 }

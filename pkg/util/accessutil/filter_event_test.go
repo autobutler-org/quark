@@ -48,6 +48,8 @@ func TestFilterEvent(t *testing.T) {
 		{name: "backup dropped", access: before, event: eventbus.Event{Kind: eventbus.EventBackupProgress}, want: &eventbus.Event{}},
 		{name: "backup deletion dropped", access: before, event: eventbus.Event{Kind: eventbus.EventBackupDeleted}, want: &eventbus.Event{}},
 		{name: "backup schedule dropped", access: before, event: eventbus.Event{Kind: eventbus.EventBackupScheduleChanged}, want: &eventbus.Event{}},
+		{name: "backup key confirmed dropped", access: before, event: eventbus.Event{Kind: eventbus.EventBackupKeyConfirmed}, want: &eventbus.Event{}},
+		{name: "admin hears backup key confirmed", access: admin, event: eventbus.Event{Kind: eventbus.EventBackupKeyConfirmed}},
 		{name: "devices changed dropped", access: before, event: eventbus.Event{Kind: eventbus.EventDevicesChanged}, want: &eventbus.Event{}},
 		{name: "auto update settings dropped", access: before, event: eventbus.Event{Kind: eventbus.EventAutoUpdateSettingsChanged}, want: &eventbus.Event{}},
 		{name: "auto update status dropped", access: before, event: eventbus.Event{Kind: eventbus.EventAutoUpdateStatusChanged}, want: &eventbus.Event{}},

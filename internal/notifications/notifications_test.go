@@ -26,9 +26,20 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// backedUp gives a backup drive one complete run, completed at, and scans it
-// into the drive's run cache, which the notifications read.
+// backedUp gives a backup drive one complete run, completed at, scans it
+// into the drive's run cache, and confirms the Backup Key so tests of
+// backup_due/backup_stale/offsite see only the notification they check.
 func (h harness) backedUp(t *testing.T, at time.Time) {
+	t.Helper()
+	h.backedUpUnconfirmed(t, at)
+	if _, err := backup.ConfirmBackupKey(context.Background(), h.queries, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// backedUpUnconfirmed gives a backup drive one complete run without confirming
+// the Backup Key.
+func (h harness) backedUpUnconfirmed(t *testing.T, at time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	fake := backup.NewFakeResticRunner()
@@ -237,6 +248,9 @@ func TestListNotifications_FailedCheckNotifiesAdmins(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := backup.CheckDueBackups(backup.CheckDueBackupsParams{Ctx: ctx, Queries: h.queries, Registry: reg}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.ConfirmBackupKey(ctx, h.queries, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -597,5 +611,54 @@ func TestListNotifications_RevokedAppsAreOmitted(t *testing.T) {
 	got = typesOf(h.list(t, "member"))
 	if !slices.Equal(got, []notifications.Type{notifications.TypePhotoComments}) {
 		t.Fatalf("with only photos granted = %v, want [photo_comments]", got)
+	}
+}
+
+// TestListNotifications_BackupKeyUnconfirmed checks that admins receive
+// backup_key_unconfirmed once a backup exists until confirmed, members do not,
+// and disabling it suppresses it (#6086).
+func TestListNotifications_BackupKeyUnconfirmed(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	// Before any backup, only backup_due appears — not backup_key_unconfirmed.
+	got := h.list(t, "admin")
+	if len(got) != 1 || got[0].Type != notifications.TypeBackupDue {
+		t.Fatalf("before backup = %+v, want only backup_due", got)
+	}
+
+	// After first backup completes without confirming the Backup Key.
+	h.backedUpUnconfirmed(t, time.Now())
+	got = h.list(t, "admin")
+	if len(got) != 1 || got[0].Type != notifications.TypeBackupKeyUnconfirmed || got[0].Link != notifications.BackupLink {
+		t.Fatalf("after unconfirmed backup = %+v, want backup_key_unconfirmed", got)
+	}
+	if memberGot := h.list(t, "member"); len(memberGot) != 0 {
+		t.Fatalf("member notifications = %+v, want none", memberGot)
+	}
+
+	// Turning it off in user settings suppresses it.
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries: h.queries, UserID: h.adminID,
+		Settings: usersettingsutil.Settings{DisabledNotifications: []notifications.Type{notifications.TypeBackupKeyUnconfirmed}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.list(t, "admin"); len(got) != 0 {
+		t.Fatalf("with backup_key_unconfirmed disabled = %+v, want none", got)
+	}
+
+	// Re-enable and confirm the Backup Key: notification goes away.
+	if _, err := usersettingsutil.Save(ctx, usersettingsutil.SaveParams{
+		Queries: h.queries, UserID: h.adminID,
+		Settings: usersettingsutil.Settings{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.ConfirmBackupKey(ctx, h.queries, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.list(t, "admin"); len(got) != 0 {
+		t.Fatalf("after confirming Backup Key = %+v, want none", got)
 	}
 }

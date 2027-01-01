@@ -289,5 +289,66 @@ void main() {
       );
       expect(dismissed, 1);
     });
+
+    testBothViewports(
+      'a finished copy with admin checklist renders all four steps and links',
+      (tester, size) async {
+        final toggled = <DriveRestoreChecklistStep>[];
+        final opened = <DriveRestoreChecklistStep>[];
+        var dismissed = 0;
+
+        await pumpAt(
+          tester,
+          SingleChildScrollView(
+            child: DriveRestoreStatusBanner(
+              phase: DriveRestoreBannerPhase.done,
+              driveName: 'Backup A',
+              filesRestored: 42,
+              completedSteps: const {DriveRestoreChecklistStep.backupKey},
+              onToggleStep: toggled.add,
+              onOpenStep: opened.add,
+              onDismiss: () => dismissed++,
+            ),
+          ),
+          size: size,
+        );
+
+        expect(find.text('Your files are back'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('drive_restore_what_did_not_return')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('trash, version history'), findsOneWidget);
+        expect(find.text('Turn backups back on'), findsOneWidget);
+        expect(find.text('Everyone signs in again'), findsOneWidget);
+        expect(find.text('Turn remote access back on'), findsOneWidget);
+        expect(find.text('Check the Backup Key'), findsOneWidget);
+        expect(find.text('Dismiss for now'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expectNoClippedText(tester);
+
+        for (final step in DriveRestoreChecklistStep.values) {
+          final checkFinder = find.byKey(
+            ValueKey('drive_restore_checklist_check_${step.keySuffix}'),
+          );
+          await tester.ensureVisible(checkFinder);
+          await tester.tap(checkFinder);
+          final openFinder = find.byKey(
+            ValueKey('drive_restore_checklist_open_${step.keySuffix}'),
+          );
+          await tester.ensureVisible(openFinder);
+          await tester.tap(openFinder);
+        }
+        final dismissFinder = find.byKey(
+          const ValueKey('drive_restore_status_dismiss'),
+        );
+        await tester.ensureVisible(dismissFinder);
+        await tester.tap(dismissFinder);
+
+        expect(toggled, DriveRestoreChecklistStep.values);
+        expect(opened, DriveRestoreChecklistStep.values);
+        expect(dismissed, 1);
+      },
+    );
   });
 }

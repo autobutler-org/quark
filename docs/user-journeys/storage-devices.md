@@ -758,24 +758,36 @@ with S3, such as Backblaze B2 or Cloudflare R2, a private bucket there, and a ke
 
 **Steps:**
 
-1. Navigate to `/settings/storage`.
-2. Tap **Backup Key**.
-3. Type your password and tap **Show Backup Key**.
-4. Write the 16 numbered words down on paper, then tap **Done**.
+1. Complete a first backup onto a backup drive (JN-SD-008) — or navigate to `/settings/storage` and tap
+   **Write down Backup Key** on the protection card, or tap **Backup Key** below it.
+2. Read the one-sentence explanation ("If this Quark is ever lost, these words bring everything back on a new one"),
+   type your password, and tap **Show Backup Key**.
+3. Write the 16 numbered words down on paper in order, then tap **I wrote it down**.
+4. Type back the three sampled words at the positions asked, then tap **Confirm**.
 
 **Expected result:**
 
-- After step 2, a dialog says what the Backup Key is for and asks for your password. No words show yet.
-- After step 3, the dialog lists 16 numbered words and says to keep the paper somewhere safe, away from the Quark.
-- A wrong password shows "That password is not right. Try again." and no words.
-- The same 16 words show every time. Every backup that finishes makes sure the backup drive opens with them.
+- After a first backup finishes onto any backup drive while the Backup Key is still unconfirmed, the prompt opens
+  automatically for admins. **Not now** closes it for the current visit and it returns on a later visit.
+- Until confirmation passes, admins receive the `backup_key_unconfirmed` notification (linking to `/settings/storage`,
+  controllable under Settings → Notifications) and the Storage protection card shows a one-line notice ("Your Backup
+  Key isn't written down yet.") with a **Write down Backup Key** button.
+- After step 2, a wrong password shows "That password is not right. Try again." and no words.
+- After step 3, the 16 words are hidden and three random word positions are checked. Typing a wrong word names that
+  word ("Word 8 does not match. Check your paper and try again.") and refuses to mark the key confirmed.
+- Once all sampled words match, confirmation is recorded on the Quark (without ever storing the words in settings),
+  the `backup_key_unconfirmed` notification clears, and the Storage protection card notice disappears.
+- Opening **Backup Key** again after confirmation shows the same 16 words after re-entering your password, with
+  **Done** to close.
 
 **Notes:**
 
 - The words open a backup drive on a new Quark if this one is lost (JN-SD-026). Anyone who has both the words and
   a backup drive can read the backup.
+- Confirmation is bound to the active Backup Key; generating or rotating a new Backup Key clears confirmation so the
+  reminder returns.
 - The app keeps the words only while the dialog is open.
-- Someone who is not an admin has no **Backup Key** row.
+- Someone who is not an admin sees no **Backup Key** row, no prompt, no protection card line, and no notification.
 - A drive whose last backup finished before this feature has no Backup Key on it until its next backup finishes.
 
 ---
@@ -795,6 +807,8 @@ after its Backup Key existed, and the 16 words written down (JN-SD-025).
 5. Tap **Restore everything from this drive** and wait.
 6. On the sign-in page, sign in with the name and password you used on the old Quark.
 7. Navigate to `/settings/storage` and watch "Copying your files back" until it reads "Your files are back".
+8. Work through the four-step post-restore checklist on the finished card (or tap **Dismiss for now** and reopen it
+   later from **After-restore checklist** in Settings → Storage until every item is ticked off).
 
 **Expected result:**
 
@@ -812,7 +826,19 @@ after its Backup Key existed, and the 16 words written down (JN-SD-025).
 - During step 7, the card shows how far the copy is. The Quark can be used meanwhile, and files appear as they are
   copied.
 - When the copy is done, the card says how many files came back, names any drive whose files were left on the
-  backup drive, and says that backups are paused. **Got it** puts the card away.
+  backup drive, states in one line what did not come back (trash, version history, and anything newer than the
+  backup), and shows the admin a four-step checklist:
+  - **Turn backups back on** — explains that backups are paused on the old drives so the restored backup is not
+    written over, notes that the restored drive is now the only copy and suggests backing up onto a second drive
+    before reusing it, and opens backup schedules.
+  - **Everyone signs in again** — explains that old sign-ins do not come back and phone auto-backup stops until each
+    phone signs in, and links to Settings → People.
+  - **Turn remote access back on** — explains that pairing does not come back, and links to Settings → Network.
+  - **Check the Backup Key** — explains that the restored Quark keeps the same 16 words, opens the Backup Key check,
+    and confirms JN-SD-025 when completed or ticked off.
+- Each checklist item can be ticked off. Tapping **Dismiss for now** hides the banner and shows an
+  **After-restore checklist** entry in Settings → Storage with the remaining step count until all four items are
+  done; once all four are ticked off, tapping **Done** removes it permanently.
 
 **Notes:**
 

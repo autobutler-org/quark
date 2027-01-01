@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/drive_restore_status_controller.dart';
 import 'package:quark/models/drive_restore.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark_widgets/quark_widgets.dart';
 
 /// What a restored Quark knows about its restore, and the Backup Key an
 /// admin reads back (#5393).
@@ -28,7 +29,10 @@ void main() {
         calls.add('retry $id');
         phase = DriveRestorePhase.copying;
       },
-      dismiss: () async => calls.add('dismiss'),
+      dismiss: () async {
+        calls.add('dismiss');
+        return const DriveRestoreStatus(restored: false);
+      },
     );
     addTearDown(controller.dispose);
 
@@ -85,4 +89,120 @@ void main() {
     controller.forgetKey();
     expect(controller.keyWords, isNull);
   });
+
+  test(
+    'Backup Key confirmation rejects wrong words and records when right',
+    () async {
+      const words = [
+        'abandon',
+        'ability',
+        'able',
+        'about',
+        'above',
+        'absent',
+        'absorb',
+        'abstract',
+        'absurd',
+        'abuse',
+        'access',
+        'accident',
+        'account',
+        'accuse',
+        'achieve',
+        'acid',
+      ];
+      var confirmed = 0;
+      final controller = DriveRestoreStatusController(
+        status: () async => const DriveRestoreStatus(restored: false),
+        backupKey: ({required String password}) async => words,
+        confirmBackupKey: () async => confirmed++,
+        pickCheckIndexes: (_) => const [2, 7, 13],
+      );
+      addTearDown(controller.dispose);
+
+      await controller.revealKey('right');
+      expect(controller.checkIndexes, [2, 7, 13]);
+      expect(controller.confirmingKey, isFalse);
+
+      controller.startConfirmingKey();
+      expect(controller.confirmingKey, isTrue);
+
+      final wrong = await controller.confirmKeyWords([
+        'able',
+        'wrong',
+        'accuse',
+      ]);
+      expect(wrong, isFalse);
+      expect(confirmed, 0);
+      expect(controller.checkError, contains('Word 8 does not match'));
+
+      controller.backToWords();
+      expect(controller.confirmingKey, isFalse);
+      expect(controller.checkError, isNull);
+
+      controller.startConfirmingKey();
+      final right = await controller.confirmKeyWords([
+        'able',
+        'abstract',
+        'accuse',
+      ]);
+      expect(right, isTrue);
+      expect(confirmed, 1);
+      expect(controller.checkError, isNull);
+    },
+  );
+
+  test(
+    'post-restore checklist toggles, dismisses while incomplete, and reopens',
+    () async {
+      final doneItems = <String>{};
+      var dismissed = false;
+      DriveRestoreStatus snapshot() => DriveRestoreStatus(
+        restored: !dismissed,
+        phase: DriveRestorePhase.done,
+        driveName: 'Backup A',
+        filesRestored: 10,
+        checklistDone: doneItems.toList(),
+        checklistDismissed: dismissed && doneItems.length < 4,
+      );
+
+      final controller = DriveRestoreStatusController(
+        status: () async => snapshot(),
+        setChecklistItem: ({required String item, required bool done}) async {
+          if (done) {
+            doneItems.add(item);
+          } else {
+            doneItems.remove(item);
+          }
+          return snapshot();
+        },
+        dismiss: () async {
+          dismissed = true;
+          return snapshot();
+        },
+        reopen: () async {
+          dismissed = false;
+          return snapshot();
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      expect(controller.completedSteps, isEmpty);
+      expect(controller.remainingChecklistCount, 4);
+
+      await controller.toggleStep(DriveRestoreChecklistStep.backups);
+      expect(controller.completedSteps, {DriveRestoreChecklistStep.backups});
+      expect(controller.remainingChecklistCount, 3);
+
+      await controller.dismiss();
+      expect(controller.restore, isNull);
+      expect(controller.checklistDismissed, isTrue);
+
+      await controller.reopen();
+      expect(controller.restore, isNotNull);
+      expect(controller.checklistDismissed, isFalse);
+      expect(controller.completedSteps, {DriveRestoreChecklistStep.backups});
+    },
+  );
 }

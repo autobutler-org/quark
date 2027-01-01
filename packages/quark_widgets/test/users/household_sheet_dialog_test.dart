@@ -77,6 +77,10 @@ void main() {
         'Hall closet',
       );
       await tester.enterText(
+        find.byKey(const ValueKey('household_sheet_backup_key')),
+        'Desk drawer envelope',
+      );
+      await tester.enterText(
         find.byKey(const ValueKey('household_sheet_recovery_phrase')),
         'Home safe',
       );
@@ -105,6 +109,7 @@ void main() {
         const HouseholdSheetFields(
           quarkLocation: 'Study shelf',
           backupDrivesLocation: 'Hall closet',
+          backupKeyLocation: 'Desk drawer envelope',
           recoveryPhraseLocation: 'Home safe',
           internetContractHolder: 'Ada',
           internetBoxLoginHolder: 'Ada',

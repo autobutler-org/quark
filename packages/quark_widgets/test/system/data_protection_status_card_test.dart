@@ -210,4 +210,57 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testBothViewports(
+    'shows Backup Key notice when unconfirmed and reports tap',
+    (tester, size) async {
+      var tapped = 0;
+      await pumpAt(
+        tester,
+        DataProtectionStatusCard(
+          level: DataProtectionLevel.basic,
+          sentence: 'Every drive has a copy on one backup drive.',
+          backupKeyUnconfirmed: true,
+          onConfirmBackupKey: () => tapped++,
+          onExplain: () {},
+        ),
+        size: size,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('data_protection_backup_key_notice')),
+        findsOneWidget,
+      );
+      expect(
+        find.text("Your Backup Key isn't written down yet."),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      expectNoClippedText(tester);
+
+      await tester.tap(
+        find.byKey(const ValueKey('data_protection_confirm_backup_key')),
+      );
+      expect(tapped, 1);
+    },
+  );
+
+  testWidgets('hides Backup Key notice once confirmed', (tester) async {
+    await pumpAt(
+      tester,
+      DataProtectionStatusCard(
+        level: DataProtectionLevel.basic,
+        sentence: 'Every drive has a copy on one backup drive.',
+        backupKeyUnconfirmed: false,
+        onConfirmBackupKey: () {},
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('data_protection_backup_key_notice')),
+      findsNothing,
+    );
+  });
 }

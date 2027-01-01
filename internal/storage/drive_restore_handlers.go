@@ -10,6 +10,7 @@ import (
 	"github.com/autobutler-org/quark/internal/apiutil"
 	"github.com/autobutler-org/quark/pkg/backup"
 	"github.com/autobutler-org/quark/pkg/util/ctxutil"
+	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/jobutil"
 	"github.com/autobutler-org/quark/pkg/util/serverutil"
 	"github.com/gin-gonic/gin"
@@ -65,17 +66,34 @@ var driveRestoreOps = map[string]serverutil.OperationSpec{
 	},
 	"GET /storage/drive-restore": {
 		Summary:     "Read the restore this Quark came back from",
-		Description: "Reports whether this Quark was restored from a backup drive and how the copy of its files is going: phase is copying, interrupted (the copy stopped, usually because the drive was unplugged; retrying its job carries on) or done. restored is false, and the rest empty, on a Quark that was set up new or whose restore an admin has dismissed.",
+		Description: "Reports whether this Quark was restored from a backup drive and how the copy of its files is going: phase is copying, interrupted (the copy stopped, usually because the drive was unplugged; retrying its job carries on) or done. restored is false on a Quark that was set up new or whose finished restore an admin has dismissed. checklistDone lists which post-restore checklist steps (backups, sign-in, remote-access, backup-key) an admin has ticked off (#6086), and checklistDismissed is true while a finished restore was dismissed with steps still remaining so Settings > Storage can reopen it.",
 		Tags:        []string{"storage"},
 		Response:    driveRestoreStatus{},
 		Errors:      []int{401, 500},
 	},
 	"POST /storage/drive-restore/dismiss": {
 		Summary:     "Dismiss the finished restore",
-		Description: "Stops GET /storage/drive-restore from reporting a restore whose files are all copied. 409 while the copy is still going.",
+		Description: "Stops GET /storage/drive-restore from reporting a restore whose files are all copied. If post-restore checklist items remain undone, checklistDismissed becomes true so Settings > Storage can reopen the checklist until every item is done. 409 while the copy is still going.",
 		Tags:        []string{"storage"},
 		Response:    driveRestoreStatus{},
 		Errors:      []int{401, 409, 500},
+	},
+	"POST /storage/drive-restore/reopen": {
+		Summary:     "Reopen a dismissed post-restore checklist",
+		Description: "Brings back a dismissed finished restore's post-restore checklist while items remain undone (#6086). 409 while copying or when no incomplete finished restore exists.",
+		Tags:        []string{"storage"},
+		Response:    driveRestoreStatus{},
+		Errors:      []int{401, 409, 500},
+	},
+	"PUT /storage/drive-restore/checklist": {
+		Summary:         "Tick or uncheck one post-restore checklist item",
+		Description:     "Marks one post-restore checklist item (backups, sign-in, remote-access, or backup-key) done or undone (#6086). Marking backup-key done on a restored Quark also records Backup Key confirmation and publishes backup_key_confirmed. 400 for an unknown item, 404 when no restore exists, and 409 while the file copy is still going.",
+		Tags:            []string{"storage"},
+		Request:         driveRestoreChecklistBody{},
+		RequestRequired: true,
+		RequestDesc:     "The checklist item id and whether it is done",
+		Response:        driveRestoreStatus{},
+		Errors:          []int{400, 401, 404, 409, 413, 500},
 	},
 	"POST /storage/backup-key": {
 		Summary:         "Show this Quark's Backup Key",
@@ -86,6 +104,13 @@ var driveRestoreOps = map[string]serverutil.OperationSpec{
 		RequestDesc:     "The admin's auth key; deviceSerial and run are ignored",
 		Response:        backupKeyResponse{},
 		Errors:          []int{400, 401, 403, 413, 426, 429, 500},
+	},
+	"POST /storage/backup-key/confirm": {
+		Summary:     "Confirm that the Backup Key has been written down",
+		Description: "Records that an admin verified writing down this Quark's Backup Key (#6086). Never stores the words themselves; binds confirmation to the current Backup Key so rotating or regenerating the key clears it. Also ticks off the Backup Key item on a finished post-restore checklist if one exists, and publishes backup_key_confirmed to admins.",
+		Tags:        []string{"storage"},
+		Response:    backupKeyConfirmResponse{},
+		Errors:      []int{401, 500},
 	},
 }
 
@@ -204,7 +229,8 @@ const (
 // driveRestoreStatus is the restore this Quark came back from.
 type driveRestoreStatus struct {
 	// Restored is false on a Quark that was set up new, or whose finished
-	// restore was dismissed; every other field is then empty.
+	// restore was dismissed; every other field is then empty unless
+	// ChecklistDismissed is true.
 	Restored bool `json:"restored"`
 	// Phase is copying, interrupted or done.
 	Phase        string `json:"phase,omitempty"`
@@ -221,14 +247,41 @@ type driveRestoreStatus struct {
 	// LeftOut names the drives whose files stayed on the backup drive
 	// because they were not plugged in.
 	LeftOut []string `json:"leftOut"`
+	// ChecklistDone lists which post-restore checklist items an admin has
+	// ticked off (#6086).
+	ChecklistDone []string `json:"checklistDone,omitempty"`
+	// ChecklistDismissed is true when an admin dismissed the finished banner
+	// while post-restore checklist items remain undone.
+	ChecklistDismissed bool `json:"checklistDismissed,omitempty"`
 }
 
 func (r *router) driveRestoreStatus(c *gin.Context) (driveRestoreStatus, *backup.DriveRestoreState, error) {
 	ctx := c.Request.Context()
 	none := driveRestoreStatus{LeftOut: []string{}}
 	state, err := backup.ReadDriveRestoreState(ctx, r.deps.Database.Queries)
-	if err != nil || state == nil || state.Dismissed {
+	if err != nil || state == nil {
 		return none, state, err
+	}
+	if state.Dismissed {
+		if state.FinishedAt != nil && !state.AllChecklistDone() {
+			leftOut := state.LeftOut
+			if leftOut == nil {
+				leftOut = []string{}
+			}
+			checklistDone := state.ChecklistDone
+			if checklistDone == nil {
+				checklistDone = []string{}
+			}
+			return driveRestoreStatus{
+				Restored:           false,
+				DriveName:          state.DriveName,
+				FilesRestored:      state.FilesCopied + state.FilesKept,
+				LeftOut:            leftOut,
+				ChecklistDone:      checklistDone,
+				ChecklistDismissed: true,
+			}, state, nil
+		}
+		return none, state, nil
 	}
 	status := driveRestoreStatus{
 		Restored: true, Phase: driveRestoreCopying, BackupSerial: state.BackupSerial, DriveName: state.DriveName,
@@ -240,6 +293,10 @@ func (r *router) driveRestoreStatus(c *gin.Context) (driveRestoreStatus, *backup
 	if state.FinishedAt != nil {
 		status.Phase, status.Progress = driveRestoreDone, 1
 		status.FilesRestored = state.FilesCopied + state.FilesKept
+		status.ChecklistDone = state.ChecklistDone
+		if status.ChecklistDone == nil {
+			status.ChecklistDone = []string{}
+		}
 		return status, state, nil
 	}
 	if r.deps.JobQueue == nil {
@@ -287,7 +344,83 @@ func (r *adminRouter) dismissDriveRestore(c *gin.Context) *serverutil.Response {
 			return serverutil.InternalServerError(err)
 		}
 	}
-	return serverutil.Ok().WithData(driveRestoreStatus{LeftOut: []string{}})
+	updated, _, err := (&router{deps: r.deps}).driveRestoreStatus(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(updated)
+}
+
+func (r *adminRouter) reopenDriveRestore(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	state, err := backup.ReadDriveRestoreState(c.Request.Context(), r.deps.Database.Queries)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if state == nil || state.FinishedAt == nil {
+		return serverutil.Conflict(errors.New("there is no finished restore checklist to reopen"))
+	}
+	if state.AllChecklistDone() {
+		return serverutil.Conflict(errors.New("every item on the post-restore checklist is already done"))
+	}
+	if state.Dismissed {
+		if _, err := backup.ReopenDriveRestore(c.Request.Context(), r.deps.Database.Queries, *state); err != nil {
+			return serverutil.InternalServerError(err)
+		}
+	}
+	updated, _, err := (&router{deps: r.deps}).driveRestoreStatus(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(updated)
+}
+
+// driveRestoreChecklistBody is what updating a post-restore checklist item reads.
+type driveRestoreChecklistBody struct {
+	Item string `json:"item"`
+	Done bool   `json:"done"`
+}
+
+func (r *adminRouter) setDriveRestoreChecklistItem(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	var req driveRestoreChecklistBody
+	if failed := bindLimited(c, maxRestoreRequestBytes, &req); failed != nil {
+		return failed
+	}
+	if !backup.ValidRestoreChecklistItem(req.Item) {
+		return serverutil.BadRequest(fmt.Errorf("unknown checklist item %q", req.Item))
+	}
+	state, err := backup.ReadDriveRestoreState(c.Request.Context(), r.deps.Database.Queries)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if state == nil {
+		return serverutil.NotFound(errors.New("this Quark was not restored from a backup drive"))
+	}
+	if state.FinishedAt == nil {
+		return serverutil.Conflict(errors.New("the restore is still copying files"))
+	}
+	if _, err := backup.SetDriveRestoreChecklistItem(c.Request.Context(), r.deps.Database.Queries, *state, req.Item, req.Done); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	// Confirming the Backup Key item on a restored Quark satisfies #1 too (#6086).
+	if req.Item == backup.ChecklistItemBackupKey && req.Done {
+		if _, err := backup.ConfirmBackupKey(c.Request.Context(), r.deps.Database.Queries, r.dataDir()); err != nil {
+			return serverutil.InternalServerError(err)
+		}
+		if r.deps.EventBus != nil {
+			r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventBackupKeyConfirmed})
+		}
+	}
+	updated, _, err := (&router{deps: r.deps}).driveRestoreStatus(c)
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	return serverutil.Ok().WithData(updated)
 }
 
 // backupKeyResponse carries the Backup Key's words.
@@ -311,4 +444,32 @@ func (r *adminRouter) showBackupKey(c *gin.Context) *serverutil.Response {
 		return serverutil.InternalServerError(err)
 	}
 	return serverutil.Ok().WithData(backupKeyResponse{Words: words})
+}
+
+// backupKeyConfirmResponse reports that the Backup Key confirmation was saved.
+type backupKeyConfirmResponse struct {
+	Confirmed   bool      `json:"confirmed"`
+	ConfirmedAt time.Time `json:"confirmedAt"`
+}
+
+func (r *adminRouter) confirmBackupKey(c *gin.Context) *serverutil.Response {
+	if resp := apiutil.RequireDatabase(r.deps.Database); resp != nil {
+		return resp
+	}
+	confirmation, err := backup.ConfirmBackupKey(c.Request.Context(), r.deps.Database.Queries, r.dataDir())
+	if err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	if err := backup.MarkRestoreBackupKeyDone(c.Request.Context(), r.deps.Database.Queries); err != nil {
+		return serverutil.InternalServerError(err)
+	}
+	username, _ := ctxutil.Get[string](c, "username")
+	slog.Info("Backup Key confirmed written down", "adminId", apiutil.OptionalCallerID(c), "admin", username)
+	if r.deps.EventBus != nil {
+		r.deps.EventBus.Publish(eventbus.Event{Kind: eventbus.EventBackupKeyConfirmed})
+	}
+	return serverutil.Ok().WithData(backupKeyConfirmResponse{
+		Confirmed:   true,
+		ConfirmedAt: confirmation.ConfirmedAt,
+	})
 }

@@ -32,10 +32,11 @@ import 'household_sheet_dialog/household_sheet_secrets_notice.dart';
 /// Key prefixes: `household_sheet_retry`, `household_sheet_details_summary`,
 /// `household_sheet_one_admin_notice`, `household_sheet_name_second_adult`,
 /// `household_sheet_quark_location`, `household_sheet_backup_drives`,
-/// `household_sheet_recovery_phrase`, `household_sheet_internet_contract`,
-/// `household_sheet_internet_box`, `household_sheet_custom_domain`,
-/// `household_sheet_connection_service`, `household_sheet_secrets_notice`,
-/// `household_sheet_cancel`, and `household_sheet_print`.
+/// `household_sheet_backup_key`, `household_sheet_recovery_phrase`,
+/// `household_sheet_internet_contract`, `household_sheet_internet_box`,
+/// `household_sheet_custom_domain`, `household_sheet_connection_service`,
+/// `household_sheet_secrets_notice`, `household_sheet_cancel`, and
+/// `household_sheet_print`.
 ///
 /// ```dart
 /// HouseholdSheetDialog(
@@ -124,6 +125,9 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
   late final _backupDrives = TextEditingController(
     text: widget.initialFields.backupDrivesLocation,
   );
+  late final _backupKey = TextEditingController(
+    text: widget.initialFields.backupKeyLocation,
+  );
   late final _recoveryPhrase = TextEditingController(
     text: widget.initialFields.recoveryPhraseLocation,
   );
@@ -144,6 +148,7 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
   void dispose() {
     _quarkLocation.dispose();
     _backupDrives.dispose();
+    _backupKey.dispose();
     _recoveryPhrase.dispose();
     _internetContract.dispose();
     _internetBox.dispose();
@@ -160,6 +165,7 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
       HouseholdSheetFields(
         quarkLocation: _quarkLocation.text,
         backupDrivesLocation: _backupDrives.text,
+        backupKeyLocation: _backupKey.text,
         recoveryPhraseLocation: _recoveryPhrase.text,
         internetContractHolder: _internetContract.text,
         internetBoxLoginHolder: _internetBox.text,
@@ -244,6 +250,16 @@ class _HouseholdSheetDialogState extends State<HouseholdSheetDialog> {
                   controller: _backupDrives,
                   label: 'Where the backup drives are kept',
                   hint: 'For example, in the fireproof box in the hall closet',
+                  enabled: !widget.isPrinting,
+                ),
+                HouseholdSheetFieldInput(
+                  fieldKey: const ValueKey('household_sheet_backup_key'),
+                  controller: _backupKey,
+                  label: 'Where the Backup Key is kept',
+                  hint:
+                      'For example, sealed envelope in the desk drawer — '
+                      'somewhere other than where the backup drive is kept, '
+                      'never the words',
                   enabled: !widget.isPrinting,
                 ),
                 HouseholdSheetFieldInput(

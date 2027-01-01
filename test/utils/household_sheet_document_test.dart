@@ -30,6 +30,7 @@ void main() {
             fields: const HouseholdSheetFields(
               quarkLocation: 'On the top shelf in the study',
               backupDrivesLocation: 'In the fireproof box in the hall closet',
+              backupKeyLocation: 'Sealed envelope in the desk drawer',
               recoveryPhraseLocation: "Pat's sealed envelope in the safe",
               internetContractHolder: 'Pat Miller (Comcast)',
               internetBoxLoginHolder: 'Pat Miller',
@@ -74,6 +75,12 @@ void main() {
           text,
           contains(
             'Where the backup drives are kept: In the fireproof box in the hall closet',
+          ),
+        );
+        expect(
+          text,
+          contains(
+            'Where the Backup Key is kept: Sealed envelope in the desk drawer',
           ),
         );
         expect(
@@ -133,7 +140,7 @@ void main() {
         ),
       );
 
-      expect(content.fields, hasLength(7));
+      expect(content.fields, hasLength(8));
       expect(content.fields.every((f) => f.value.isEmpty), isTrue);
       expect(
         content.qrLink,
@@ -254,6 +261,9 @@ void main() {
               backupDrivesLocation:
                   'Two labeled blue USB drives inside the fireproof document '
                   'box on the bottom shelf of the downstairs hall closet',
+              backupKeyLocation:
+                  'Sealed envelope in the locked desk drawer in the bedroom '
+                  'apart from the backup drives',
               recoveryPhraseLocation:
                   'Elizabeth and Alexander sealed white envelopes kept inside '
                   'the home safe with the wills and house deed',

@@ -71,6 +71,10 @@ func TestRelayWireEnvelopeRoundTripAllKinds(t *testing.T) {
 			event: Event{Kind: EventBackupChecked, Data: BackupChecked{DeviceSerial: "BK-1", Passed: true}},
 		},
 		{
+			name:  "backup_key_confirmed",
+			event: Event{Kind: EventBackupKeyConfirmed},
+		},
+		{
 			name:  "devices_changed",
 			event: Event{Kind: EventDevicesChanged},
 		},

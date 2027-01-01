@@ -204,6 +204,8 @@ class DriveRestoreStatus {
     this.jobId = '',
     this.filesRestored = 0,
     this.leftOut = const [],
+    this.checklistDone = const [],
+    this.checklistDismissed = false,
   });
 
   /// Reads the Quark's answer.
@@ -223,10 +225,16 @@ class DriveRestoreStatus {
           for (final name in json['leftOut'] as List? ?? const [])
             if (name is String) name,
         ],
+        checklistDone: [
+          for (final item in json['checklistDone'] as List? ?? const [])
+            if (item is String) item,
+        ],
+        checklistDismissed: json['checklistDismissed'] as bool? ?? false,
       );
 
   /// False on a Quark that was set up new, or whose finished restore was
-  /// dismissed. Nothing else is meaningful then.
+  /// dismissed. Nothing else is meaningful then unless [checklistDismissed]
+  /// is true.
   final bool restored;
 
   /// Where the copy is.
@@ -246,6 +254,13 @@ class DriveRestoreStatus {
 
   /// The drives whose files stayed on the backup drive.
   final List<String> leftOut;
+
+  /// Wire IDs of the post-restore checklist steps already ticked off (#6086).
+  final List<String> checklistDone;
+
+  /// Whether a finished restore was dismissed with checklist steps still left,
+  /// so Settings → Storage can offer to reopen it (#6086).
+  final bool checklistDismissed;
 }
 
 DateTime? _time(Object? value) {

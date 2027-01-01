@@ -503,6 +503,27 @@ func humanBytes(n int64) string {
 // it until the copy is done and the person has seen the result.
 const driveRestoreStateKey = "driveRestore"
 
+// Post-restore checklist item IDs (#6086).
+const (
+	ChecklistItemBackups      = "backups"
+	ChecklistItemSignIn       = "sign-in"
+	ChecklistItemRemoteAccess = "remote-access"
+	ChecklistItemBackupKey    = "backup-key"
+)
+
+// AllRestoreChecklistItems is every post-restore checklist item in display order.
+var AllRestoreChecklistItems = []string{
+	ChecklistItemBackups,
+	ChecklistItemSignIn,
+	ChecklistItemRemoteAccess,
+	ChecklistItemBackupKey,
+}
+
+// ValidRestoreChecklistItem reports whether item is a known checklist ID.
+func ValidRestoreChecklistItem(item string) bool {
+	return slices.Contains(AllRestoreChecklistItems, item)
+}
+
 // DriveRestoreState is the restore this Quark came back from.
 type DriveRestoreState struct {
 	BackupSerial string    `json:"backupSerial"`
@@ -519,6 +540,19 @@ type DriveRestoreState struct {
 	FilesKept   int        `json:"filesKept"`
 	// Dismissed is set once an admin has seen the result.
 	Dismissed bool `json:"dismissed,omitempty"`
+	// ChecklistDone records which post-restore checklist item IDs an admin
+	// has ticked off (#6086).
+	ChecklistDone []string `json:"checklistDone,omitempty"`
+}
+
+// AllChecklistDone reports whether every post-restore checklist item is ticked off.
+func (s DriveRestoreState) AllChecklistDone() bool {
+	for _, item := range AllRestoreChecklistItems {
+		if !slices.Contains(s.ChecklistDone, item) {
+			return false
+		}
+	}
+	return true
 }
 
 // DriveRestoreJobParams is what the copy job stores. Nothing secret goes
@@ -657,4 +691,53 @@ func ReadDriveRestoreState(ctx context.Context, queries db.Querier) (*DriveResto
 func DismissDriveRestore(ctx context.Context, queries db.Querier, state DriveRestoreState) error {
 	state.Dismissed = true
 	return writeDriveRestoreState(ctx, queries, state)
+}
+
+// ReopenDriveRestore brings a dismissed finished restore checklist back while
+// items remain undone (#6086).
+func ReopenDriveRestore(ctx context.Context, queries db.Querier, state DriveRestoreState) (DriveRestoreState, error) {
+	state.Dismissed = false
+	if err := writeDriveRestoreState(ctx, queries, state); err != nil {
+		return DriveRestoreState{}, err
+	}
+	return state, nil
+}
+
+// SetDriveRestoreChecklistItem marks one post-restore checklist item done or
+// undone and persists the updated state (#6086).
+func SetDriveRestoreChecklistItem(ctx context.Context, queries db.Querier, state DriveRestoreState, item string, done bool) (DriveRestoreState, error) {
+	if !ValidRestoreChecklistItem(item) {
+		return DriveRestoreState{}, fmt.Errorf("unknown checklist item %q", item)
+	}
+	next := make([]string, 0, len(AllRestoreChecklistItems))
+	for _, id := range AllRestoreChecklistItems {
+		if id == item {
+			if done {
+				next = append(next, id)
+			}
+			continue
+		}
+		if slices.Contains(state.ChecklistDone, id) {
+			next = append(next, id)
+		}
+	}
+	state.ChecklistDone = next
+	if err := writeDriveRestoreState(ctx, queries, state); err != nil {
+		return DriveRestoreState{}, err
+	}
+	return state, nil
+}
+
+// MarkRestoreBackupKeyDone ticks off the Backup Key item on a finished
+// restore's checklist when one exists (#6086).
+func MarkRestoreBackupKeyDone(ctx context.Context, queries db.Querier) error {
+	state, err := ReadDriveRestoreState(ctx, queries)
+	if err != nil || state == nil || state.FinishedAt == nil {
+		return err
+	}
+	if slices.Contains(state.ChecklistDone, ChecklistItemBackupKey) {
+		return nil
+	}
+	_, err = SetDriveRestoreChecklistItem(ctx, queries, *state, ChecklistItemBackupKey, true)
+	return err
 }
