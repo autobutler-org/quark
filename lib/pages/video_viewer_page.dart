@@ -27,6 +27,7 @@ import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/file_browser_path_utils.dart';
 import 'package:quark/utils/file_page_navigation.dart';
 import 'package:quark/utils/media_autoplay.dart';
+import 'package:quark/utils/video_formats.dart';
 import 'package:quark/utils/video_frame_capture.dart';
 import 'package:quark/widgets/sharing/share_file_button.dart';
 import 'package:quark/widgets/video_viewer/fullscreen_video_page.dart';
@@ -178,20 +179,6 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
   double _trimStart = 0.0;
   double _trimEnd = 1.0;
 
-  static const _nonWebNativeExtensions = {
-    '.mov',
-    '.avi',
-    '.mkv',
-    '.wmv',
-    '.flv',
-    '.3gp',
-  };
-
-  bool _isNonWebNativeFormat(String name) {
-    final lower = name.toLowerCase();
-    return _nonWebNativeExtensions.any((ext) => lower.endsWith(ext));
-  }
-
   /// A player the browser accepted but that has nothing to show: no duration,
   /// no frame, or an error. That is the black picture with live controls.
   bool _hasDecodedPicture(VideoPlayerValue value) {
@@ -220,10 +207,10 @@ class _VideoViewerPageState extends State<VideoViewerPage> {
         offerDownload: true,
       );
     }
-    // .mov is in the non-web list, which is the right answer when the
+    // .mov is in the format list, which is the right answer when the
     // browser refuses the file outright. Once it has opened and still has
     // no picture, the container is fine and the codec is not.
-    if (_isNonWebNativeFormat(widget.name) &&
+    if (VideoFormats.refusedByFormat(widget.name) &&
         !(opened && extension == '.mov')) {
       return (message: Errors.unsupportedVideoFormat(ext), offerDownload: true);
     }

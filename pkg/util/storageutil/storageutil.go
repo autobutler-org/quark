@@ -180,6 +180,7 @@ var videoMIMETypes = map[string]string{
 	".mov":  "video/quicktime",
 	".mkv":  "video/x-matroska",
 	".wmv":  "video/x-ms-wmv",
+	".asf":  "video/x-ms-asf",
 	".flv":  "video/x-flv",
 	".3gp":  "video/3gpp",
 	".3g2":  "video/3gpp2",

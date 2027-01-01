@@ -747,9 +747,22 @@ abstract final class Errors {
     };
   }
 
-  static String unsupportedVideoFormat(String extension) =>
-      "This video format ($extension) isn't supported for in-browser "
-      'playback. Download the file to watch it locally.';
+  /// A video in a format ([extension], with the dot) the player here will
+  /// not open, such as an old home video's WMV or AVI (#6089). It says where
+  /// it can't play and what to do next: download it into a player that can.
+  /// [isBrowser] defaults to whether this is the web app, and [platform] to
+  /// this device's.
+  static String unsupportedVideoFormat(
+    String extension, {
+    bool? isBrowser,
+    TargetPlatform? platform,
+  }) {
+    final where = (isBrowser ?? kIsWeb)
+        ? 'in a web browser'
+        : 'on ${thisDevice(platform)}';
+    return "This video format ($extension) can't play $where. Download it "
+        'to watch it in a video player app.';
+  }
 
   /// A container the browser will not open. [extension] is the file's own,
   /// including the dot, so the sentence names that container. The picture
