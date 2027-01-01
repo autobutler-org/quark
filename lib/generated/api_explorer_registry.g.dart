@@ -12915,6 +12915,98 @@ const List<ApiEndpoint> apiEndpoints = [
   ),
   ApiEndpoint(
     method: 'GET',
+    path: '/api/v1/files/export/html',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Download a Quark document as a web page',
+    description: 'Streams a .qdoc back as a self-contained UTF-8 .html attachment (#6095): styles sit on the elements they style, and the page loads no style sheet, font, script or picture. Headings, bold, italic, underline, strikethrough, inline code, superscript and subscript, text size, text and highlight colors, links, alignment, indents, line spacing, right-to-left lines, quotes, code blocks, and bulleted, numbered and checked lists with their nesting carry across. Pictures and other embedded objects are left out. Only reads: nothing is written beside the document. Needs read access on the .qdoc.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .qdoc file to export',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'The document',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.saveCopy'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
+    path: '/api/v1/files/export/md',
+    inSwagger: true,
+    tags: ['files'],
+    summary: 'Download a Quark document as Markdown',
+    description: 'Streams a .qdoc back as a UTF-8 .md attachment (#6095), CommonMark with GitHub\'s strikethrough and task list items. Headings, bold, italic, strikethrough, inline code, code blocks, quotes, links, and bulleted, numbered and checked lists with their nesting carry across. Colors, highlight, underline, text size, alignment, pictures and other embedded objects are left out. Only reads: nothing is written beside the document. Needs read access on the .qdoc.',
+    parameters: [
+      ApiParameter(
+        name: 'filePath',
+        location: ApiParameterLocation.query,
+        required: true,
+        type: 'string',
+        description: 'Path to the .qdoc file to export',
+      ),
+      ApiParameter(
+        name: 'serial',
+        location: ApiParameterLocation.query,
+        type: 'string',
+        description: 'Device serial number',
+      ),
+    ],
+    responses: [
+      ApiResponse(
+        status: '200',
+        description: 'The document',
+        schema: '{"contentMediaType":"application/octet-stream","format":"binary","type":"string"}',
+      ),
+      ApiResponse(
+        status: '400',
+        description: 'Bad Request',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '404',
+        description: 'Not Found',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+      ApiResponse(
+        status: '500',
+        description: 'Internal Server Error',
+        schema: '{"additionalProperties":false,"properties":{"\$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/schemas/serverutil_HttpError.json"],"format":"uri","readOnly":true,"type":"string"},"error":{"type":"string"}},"required":["error"],"type":"object"}',
+      ),
+    ],
+    callers: ['FilesService.saveCopy'],
+  ),
+  ApiEndpoint(
+    method: 'GET',
     path: '/api/v1/files/export/pptx',
     inSwagger: true,
     tags: ['files'],

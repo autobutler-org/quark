@@ -67,7 +67,11 @@ Future<void> downloadCopy(
           ? format.savedMessage
           : '${format.savedMessage}, but some characters won’t show in it';
     } catch (e) {
-      message = Errors.message(e, 'download the file');
+      message = Errors.saveCopy(
+        e,
+        format: format.label,
+        newFormat: format.needsRecentQuark,
+      );
     }
     if (!messenger.mounted) return;
     messenger.showSnackBar(

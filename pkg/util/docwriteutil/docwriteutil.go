@@ -1,5 +1,6 @@
 // Package docwriteutil writes a Quark document (.qdoc, a Quill Delta) as a
-// file other apps open: a Word document or plain text (#5874). It is the
+// file other apps open: a Word document or plain text (#5874), Markdown or a
+// web page (#6095). It is the
 // opposite direction of docreadutil.
 //
 // Both writers stream. One line of the document is held at a time, since a
@@ -34,6 +35,9 @@ type Params struct {
 	Source io.Reader
 	// Out receives the result as the document is read.
 	Out io.Writer
+	// Title names the document where the format has a place for it: the
+	// title of a web page. Other formats leave it out.
+	Title string
 }
 
 // Result says what an export could not hold.
@@ -66,6 +70,33 @@ func WriteDocx(params Params) (Result, error) {
 // objects are left out. Errors are those of [WriteDocx].
 func WriteText(params Params) (Result, error) {
 	return export(params, &textWriter{w: params.Out})
+}
+
+// WriteMarkdown writes the document as Markdown: CommonMark, with the
+// strikethrough and task list items of GitHub Flavored Markdown.
+//
+// Headings, bold, italic, strikethrough, inline code, code blocks, quotes,
+// links, and bulleted, numbered and checked lists with their nesting carry
+// across. Colors, highlight, underline, text size, alignment, indents outside
+// a list, pictures and other embedded objects are left out. Text that would
+// read as formatting is escaped. Errors are those of [WriteDocx].
+func WriteMarkdown(params Params) (Result, error) {
+	return export(params, &markdownWriter{w: params.Out, listLevel: -1})
+}
+
+// WriteHTML writes the document as one self-contained web page: every style
+// is an attribute on the element it styles, and the page refers to nothing
+// outside itself, no style sheet, font, script or picture. Only its links
+// point elsewhere.
+//
+// Headings, bold, italic, underline, strikethrough, inline code, superscript
+// and subscript, text size, text and highlight colors, links, alignment,
+// indents, line spacing, right-to-left lines, quotes, code blocks, and
+// bulleted, numbered and checked lists with their nesting carry across.
+// Pictures and other embedded objects are left out. [Params.Title] is the
+// page's title. Errors are those of [WriteDocx].
+func WriteHTML(params Params) (Result, error) {
+	return export(params, newHTMLWriter(params.Out, params.Title))
 }
 
 func export(params Params, w lineWriter) (Result, error) {

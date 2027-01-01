@@ -148,6 +148,50 @@ void main() {
     expect(find.text('Saved as PDF'), findsOneWidget);
   });
 
+  for (final (format, saved, message) in [
+    (CopyFormat.markdown, 'Trip.md', 'Saved as Markdown'),
+    (CopyFormat.html, 'Trip.html', 'Saved as a web page'),
+  ]) {
+    testWidgets('Change offers ${format.label} for a document (#6095)', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null),
+      );
+      await go(tester);
+      await change(tester, format);
+      expect(saves.last, ':Trip.qdoc > $saved (${format.name})');
+      expect(find.text(message), findsOneWidget);
+      expect(AppSettings.instance.downloadFormatFor('Other.qdoc'), format);
+    });
+  }
+
+  testWidgets('a Quark too old for the format says so and keeps Change', (
+    tester,
+  ) async {
+    await AppSettings.instance.setDownloadFormat(
+      'Trip.qdoc',
+      CopyFormat.markdown,
+    );
+    failure = const ApiException(404, 'export');
+    await pump(tester, (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null));
+    await go(tester);
+    expect(saves.single, ':Trip.qdoc > Trip.md (markdown)');
+    expect(
+      find.text(
+        "Couldn't save as Markdown. This Quark may need an update, or tap "
+        'Change to pick another format.',
+      ),
+      findsOneWidget,
+    );
+
+    failure = null;
+    await change(tester, CopyFormat.word);
+    expect(saves.last, ':Trip.qdoc > Trip.docx (word)');
+    expect(find.text('Saved as Word'), findsOneWidget);
+  });
+
   testWidgets('a PDF that cannot show every character says so', (tester) async {
     pdfShowsAll = false;
     await pump(tester, (c) => downloadCopy(c, path: 'Trip.qdoc', serial: null));

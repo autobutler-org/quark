@@ -295,7 +295,10 @@ save lands (JN-DOC-010). A second account exists on the same Quark.
 - Step 2 shows what was on screen: headings, bold, italic, underline, strikethrough, colors, sizes, links, alignment,
   quotes, code, and bulleted, numbered and checked lists with their nesting.
 - Step 3 saves it again as a PDF, built on this device from what is on screen without needing the Quark (#6036).
-  **Plain text** and the Quark file are offered too. If the document has characters a PDF cannot show, such as Chinese
+  **Plain text**, **Markdown**, **Web page** and the Quark file are offered too (#6095). Markdown keeps headings, bold,
+  italic, strikethrough, code, quotes, lists and links; a web page is one `.html` file that opens in any browser with
+  nothing else to fetch, and keeps colors and alignment too. A Quark too old for Markdown or a web page says it may
+  need an update, with **Change** still offered. If the document has characters a PDF cannot show, such as Chinese
   or Arabic, the message says so, and **Change** goes back to Word. Printing one says so too.
 - Step 4's row reads **Download as PDF**, and it saves a PDF straight away: the choice is remembered on this device for
   documents (JN-FB-008).

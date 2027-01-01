@@ -157,6 +157,14 @@ func (r *router) exportTxt(c *gin.Context) *serverutil.Response {
 	return r.exportDocument(c, "text/plain; charset=utf-8", ".txt", docwriteutil.WriteText)
 }
 
+func (r *router) exportMarkdown(c *gin.Context) *serverutil.Response {
+	return r.exportDocument(c, "text/markdown; charset=utf-8", ".md", docwriteutil.WriteMarkdown)
+}
+
+func (r *router) exportHTML(c *gin.Context) *serverutil.Response {
+	return r.exportDocument(c, "text/html; charset=utf-8", ".html", docwriteutil.WriteHTML)
+}
+
 func (r *router) exportDocument(
 	c *gin.Context, contentType, ext string,
 	write func(docwriteutil.Params) (docwriteutil.Result, error),

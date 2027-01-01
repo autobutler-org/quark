@@ -1,0 +1,18 @@
+{"ops":[
+{"insert":"Trip plan"},{"insert":"\n","attributes":{"header":1}},
+{"insert":"Packing"},{"insert":"\n","attributes":{"header":2}},
+{"insert":"Bring "},{"insert":"boots","attributes":{"bold":true}},{"insert":" and "},{"insert":"a map","attributes":{"italic":true,"bold":true}},{"insert":", not "},{"insert":"sandals","attributes":{"strike":true}},{"insert":". Run "},{"insert":"make pack","attributes":{"code":true}},{"insert":".\n"},
+{"insert":"Red","attributes":{"color":"#e60000","background":"#ffff00"}},{"insert":" and "},{"insert":"underlined","attributes":{"underline":true}},{"insert":" text, size "},{"insert":"huge","attributes":{"size":"huge"}},{"insert":"\n","attributes":{"align":"center"}},
+{"insert":"Tent"},{"insert":"\n","attributes":{"list":"bullet"}},
+{"insert":"Poles"},{"insert":"\n","attributes":{"list":"ordered","indent":1}},
+{"insert":"Pegs"},{"insert":"\n","attributes":{"list":"ordered","indent":1}},
+{"insert":"Stove"},{"insert":"\n","attributes":{"list":"bullet"}},
+{"insert":"Booked"},{"insert":"\n","attributes":{"list":"checked"}},
+{"insert":"Pack snacks"},{"insert":"\n","attributes":{"list":"unchecked","indent":1}},
+{"insert":"The mountains are calling."},{"insert":"\n","attributes":{"blockquote":true}},
+{"insert":"for i in 1 2; do"},{"insert":"\n","attributes":{"code-block":"bash"}},
+{"insert":"  echo *$i* <b>"},{"insert":"\n","attributes":{"code-block":"bash"}},
+{"insert":"See "},{"insert":"the park site","attributes":{"link":"https://example.com/park?a=1&b=2"}},{"insert":" for details.\n"},
+{"insert":"مرحبا بالعالم"},{"insert":"\n","attributes":{"direction":"rtl","align":"right"}},
+{"insert":"1. not a list, *not* bold # \\ [x]\n"}
+]}

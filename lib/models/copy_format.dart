@@ -18,6 +18,13 @@ enum CopyFormat {
   /// A document's words, without their formatting.
   text('Plain text', '.txt'),
 
+  /// A document as Markdown: headings, emphasis, lists, quotes, code and
+  /// links, without colors or alignment.
+  markdown('Markdown', '.md'),
+
+  /// A document as one self-contained web page, its formatting kept.
+  html('Web page', '.html'),
+
   /// The file as the Quark stores it.
   quark('Quark file', null);
 
@@ -34,9 +41,14 @@ enum CopyFormat {
   String get choiceLabel =>
       this == quark ? 'Quark file, to open in another Quark' : label;
 
+  /// Whether only a Quark from #6095 on writes this format, so an older one
+  /// answers that it has no such export.
+  bool get needsRecentQuark => this == markdown || this == html;
+
   /// What the message says after a download in this format.
   String get savedMessage => switch (this) {
     text => 'Saved as plain text',
+    html => 'Saved as a web page',
     quark => 'Saved as a Quark file',
     _ => 'Saved as $label',
   };
@@ -54,7 +66,7 @@ enum CopyFormat {
   /// a file that downloads as it is.
   static List<CopyFormat> forDownload(String name) =>
       switch (fileKindForName(name)) {
-        FileKind.qdoc => const [word, pdf, text, quark],
+        FileKind.qdoc => const [word, pdf, text, markdown, html, quark],
         FileKind.qsheet => const [excel, quark],
         FileKind.qslide => const [powerPoint, quark],
         _ => const [],

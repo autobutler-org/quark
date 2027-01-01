@@ -423,7 +423,7 @@ type ExportDocumentParams struct {
 	FilePath string
 	// Serial identifies the device, empty for the internal one.
 	Serial string
-	// Write is the format, [docwriteutil.WriteDocx] or
+	// Write is the format, such as [docwriteutil.WriteDocx] or
 	// [docwriteutil.WriteText], which say what carries across.
 	Write func(docwriteutil.Params) (docwriteutil.Result, error)
 	// Out receives the export as the document is read.
@@ -444,7 +444,9 @@ func ExportQdoc(params ExportDocumentParams) error {
 		return err
 	}
 	defer source.Close()
-	_, err = params.Write(docwriteutil.Params{Source: source, Out: params.Out})
+	_, err = params.Write(docwriteutil.Params{
+		Source: source, Out: params.Out, Title: DocumentExportName(params.FilePath, ""),
+	})
 	return convertError(err)
 }
 

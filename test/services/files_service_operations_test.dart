@@ -417,6 +417,8 @@ void main() {
     for (final (path, format, route) in [
       ('a/Trip.qdoc', CopyFormat.word, 'export/docx'),
       ('a/Trip.qdoc', CopyFormat.text, 'export/txt'),
+      ('a/Trip.qdoc', CopyFormat.markdown, 'export/md'),
+      ('a/Trip.qdoc', CopyFormat.html, 'export/html'),
       ('a/Budget.qsheet', CopyFormat.excel, 'export/xlsx'),
       ('a/Talk.qslide', CopyFormat.powerPoint, 'export/pptx'),
       ('a/Talk.qslide', CopyFormat.quark, 'download'),
