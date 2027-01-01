@@ -153,6 +153,7 @@ object NotificationSyncBackground {
         val messenger = engine.dartExecutor.binaryMessenger
         PhoneChannel.register(messenger, appContext)
         LocalAlertsChannel.registerHeadless(messenger, appContext)
+        ChatAlertsForegroundBridge.registerHeadless(messenger, appContext)
         headlessChannel = attach(messenger, appContext, isApp = false)
         headless = engine
         engine.dartExecutor.executeDartEntrypoint(

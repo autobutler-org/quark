@@ -1,18 +1,29 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:quark/controllers/background_notifications_controller.dart';
 import 'package:quark/controllers/chat_mention_finder.dart';
+import 'package:quark/controllers/connection_controller.dart';
+import 'package:quark/controllers/instant_chat_service_controller.dart';
 import 'package:quark/models/app_notification.dart';
 import 'package:quark/models/chat_channel.dart';
 import 'package:quark/models/chat_message.dart';
 import 'package:quark/models/chat_nicknames.dart';
+import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/background_notifications_channel.dart';
 import 'package:quark/services/background_notifications_prefs.dart';
 import 'package:quark/services/local_alerts.dart';
 import 'package:quark/services/notifications_service.dart';
 import 'package:quark_widgets/quark_widgets.dart' show ChatPermission;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/secure_storage.dart';
 
 class _FakeBridge implements BackgroundNotificationsBridge {
   @override
@@ -38,6 +49,13 @@ class _FakeBridge implements BackgroundNotificationsBridge {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    ConnectionController.instance.resetForTest();
+    InstantChatServiceController.instance.resetForTest();
+  });
+
   test(
     'seeds baseline on first run without firing historical alerts, then alerts only new arrivals',
     () async {
@@ -465,4 +483,273 @@ void main() {
     expect(many.title, 'A change to who uses this Quark');
     expect(many.body, '3 changes were made to other accounts.');
   });
+
+  test(
+    'suppresses duplicate chat alerts in headless wakes when instant chat service is enabled',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('org.autobutler.quark/chat_foreground');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'isEnabled') return true;
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+        InstantChatServiceController.instance.resetForTest();
+      });
+
+      expect(InstantChatServiceController.instance.hasLoaded, isFalse);
+      expect(InstantChatServiceController.instance.enabled, isFalse);
+
+      final bridge = _FakeBridge();
+      final shownBell = <LocalAlert>[];
+      final shownChat = <LocalAlert>[];
+      var chatChannelFetches = 0;
+      var stored = const BackgroundNotificationsState(initialized: true);
+
+      BackgroundNotificationsController(
+        bridge: bridge,
+        session: () => ValueNotifier<String?>('tok'),
+        activeHost: () => ValueNotifier<String?>('https://home.local'),
+        userId: () => 1,
+        areAllowed: () async => true,
+        showNotification: (alert) async => shownBell.add(alert),
+        showChat: (alert) async => shownChat.add(alert),
+        listNotifications: () async => const NotificationList([
+          AppNotification(
+            type: NotificationType.backupDue,
+            link: '/admin/storage',
+          ),
+        ]),
+        loadPreferences: () async => const NotificationPreferences(),
+        listChatChannels: () async {
+          chatChannelFetches++;
+          return const [
+            ChatChannel(
+              id: 1,
+              name: 'general',
+              unreadCount: 2,
+              lastMessageId: 10,
+            ),
+          ];
+        },
+        loadChatNicknames: () async => ChatNicknames.none,
+        loadMySettings: () async => const {},
+        syncCalendarAlerts: () async {},
+        planMorningSummary: () async {},
+        loadState: () async => stored,
+        saveState: (s) async => stored = s,
+        clearState: () async {},
+        clock: () => DateTime.utc(2026, 12, 25, 15, 0),
+      ).listenForWakes();
+
+      expect(await bridge.onWake!(), isTrue);
+      expect(InstantChatServiceController.instance.hasLoaded, isTrue);
+      expect(InstantChatServiceController.instance.enabled, isTrue);
+      expect(shownBell, hasLength(1));
+      expect(shownChat, isEmpty);
+      expect(chatChannelFetches, 0);
+    },
+  );
+
+  test(
+    'resolves remote activeBaseUrl when off-LAN during headless background wakes',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      mockSecureStorage();
+      SharedPreferences.setMockInitialValues({});
+      final settings = AppSettings.instance;
+      await settings.load();
+      while (settings.hosts.isNotEmpty) {
+        await settings.removeHost(settings.hosts.length - 1);
+      }
+
+      const lanUrl = 'https://192.168.1.50';
+      const remoteUrl = 'https://100.64.0.7:443';
+      await settings.addHost(
+        HostEntry(
+          name: 'Home',
+          hostAddress: lanUrl,
+          remoteAddress: remoteUrl,
+          ownTailnet: true,
+        ),
+      );
+
+      final previousFactory = hostProbeHttpClientFactory;
+      hostProbeHttpClientFactory = (hostAddress) => MockClient((request) async {
+        if (hostAddress == remoteUrl) {
+          return http.Response(
+            jsonEncode({'setupComplete': true, 'authenticated': true}),
+            200,
+          );
+        }
+        return http.Response('unreachable', 503);
+      });
+      addTearDown(() async {
+        hostProbeHttpClientFactory = previousFactory;
+        ConnectionController.instance.resetForTest();
+        while (settings.hosts.isNotEmpty) {
+          await settings.removeHost(settings.hosts.length - 1);
+        }
+      });
+
+      final bridge = _FakeBridge();
+      final seenBaseUrls = <String?>[];
+      var stored = const BackgroundNotificationsState(initialized: true);
+
+      BackgroundNotificationsController(
+        bridge: bridge,
+        session: () => ValueNotifier<String?>('tok'),
+        activeHost: () => settings.activeHostNotifier,
+        areAllowed: () async => true,
+        showNotification: (_) async {},
+        showChat: (_) async {},
+        syncCalendarAlerts: () async => seenBaseUrls.add(activeBaseUrl),
+        planMorningSummary: () async => seenBaseUrls.add(activeBaseUrl),
+        listNotifications: () async {
+          seenBaseUrls.add(activeBaseUrl);
+          return const NotificationList([]);
+        },
+        loadPreferences: () async => const NotificationPreferences(),
+        listChatChannels: () async {
+          seenBaseUrls.add(activeBaseUrl);
+          return const [];
+        },
+        loadChatNicknames: () async => ChatNicknames.none,
+        loadMySettings: () async => const {},
+        loadState: () async => stored,
+        saveState: (s) async => stored = s,
+        clearState: () async {},
+        skipChatFallback: () => false,
+        clock: () => DateTime.utc(2026, 12, 25, 15, 0),
+      ).listenForWakes();
+
+      expect(await bridge.onWake!(), isTrue);
+      expect(seenBaseUrls, hasLength(4));
+      expect(seenBaseUrls, everyElement(remoteUrl));
+    },
+  );
+
+  test(
+    'starts background Tailnet proxy off-LAN, skips it on-LAN, and bounds shutdown',
+    () async {
+      const lanUrl = 'https://192.168.1.50';
+      const tailnetUrl = 'http://100.64.0.7:8080';
+      const proxyUrl = 'http://127.0.0.1:41234';
+
+      var answering = <String>{proxyUrl};
+      var proxyStarts = 0;
+      var proxyStops = 0;
+      Completer<String?>? pendingProxy;
+
+      final connection = ConnectionController(
+        probe: (address) async => answering.contains(address),
+        isTooOld: (_) async => false,
+        activeHost: () => HostEntry(
+          name: 'Home',
+          hostAddress: lanUrl,
+          remoteAddress: tailnetUrl,
+        ),
+        activeHostChanges: ChangeNotifier(),
+        requirePause: (_) async => null,
+        backgroundProxy: (_, {String host = ''}) {
+          proxyStarts++;
+          return pendingProxy?.future ?? Future.value(proxyUrl);
+        },
+        stopBackgroundTunnel: () async {
+          proxyStops++;
+        },
+      );
+      addTearDown(connection.dispose);
+
+      final bridge = _FakeBridge();
+      final usedUrls = <String>[];
+      var stored = const BackgroundNotificationsState(initialized: true);
+
+      BackgroundNotificationsController(
+        bridge: bridge,
+        session: () => ValueNotifier<String?>('tok'),
+        activeHost: () => ValueNotifier<String?>(lanUrl),
+        connectForWake: connection.connectForRun,
+        disconnectAfterWake: connection.endRun,
+        areAllowed: () async => true,
+        showNotification: (_) async {},
+        showChat: (_) async {},
+        syncCalendarAlerts: () async {},
+        planMorningSummary: () async {},
+        listNotifications: () async {
+          usedUrls.add(connection.baseUrl ?? lanUrl);
+          return const NotificationList([]);
+        },
+        loadPreferences: () async => const NotificationPreferences(),
+        listChatChannels: () async => const [],
+        loadChatNicknames: () async => ChatNicknames.none,
+        loadMySettings: () async => const {},
+        loadState: () async => stored,
+        saveState: (s) async => stored = s,
+        clearState: () async {},
+        skipChatFallback: () => true,
+        stoppedRunGrace: const Duration(milliseconds: 20),
+        disconnectTimeout: const Duration(milliseconds: 20),
+        clock: () => DateTime.utc(2026, 12, 25, 15, 0),
+      ).listenForWakes();
+
+      // Off-LAN: uses the background proxy URL and tears the tunnel down when done.
+      expect(await bridge.onWake!(), isTrue);
+      expect(usedUrls, [proxyUrl]);
+      expect(proxyStarts, 1);
+      expect(proxyStops, 1);
+
+      // On-LAN: reaches home directly without starting the background proxy.
+      usedUrls.clear();
+      answering = {lanUrl, proxyUrl};
+      expect(await bridge.onWake!(), isTrue);
+      expect(usedUrls, [lanUrl]);
+      expect(proxyStarts, 1);
+      expect(proxyStops, 1);
+
+      // Early OS stop while connecting: aborts promptly and tears down the proxy.
+      answering = {proxyUrl};
+      pendingProxy = Completer<String?>();
+      final wake = bridge.onWake!();
+      await pumpEventQueue();
+      expect(proxyStarts, 2);
+      bridge.onStop!();
+      expect(await wake, isFalse);
+      expect(proxyStops, 2);
+      pendingProxy.complete(proxyUrl);
+      await pumpEventQueue();
+
+      // Hung teardown: bounded by disconnectTimeout so the worker never stalls.
+      final hungDisconnectBridge = _FakeBridge();
+      BackgroundNotificationsController(
+        bridge: hungDisconnectBridge,
+        session: () => ValueNotifier<String?>('tok'),
+        activeHost: () => ValueNotifier<String?>(lanUrl),
+        connectForWake: () async {},
+        disconnectAfterWake: () => Completer<void>().future,
+        areAllowed: () async => true,
+        showNotification: (_) async {},
+        showChat: (_) async {},
+        syncCalendarAlerts: () async {},
+        planMorningSummary: () async {},
+        listNotifications: () async => const NotificationList([]),
+        loadPreferences: () async => const NotificationPreferences(),
+        loadState: () async => stored,
+        saveState: (s) async => stored = s,
+        clearState: () async {},
+        skipChatFallback: () => true,
+        disconnectTimeout: const Duration(milliseconds: 20),
+      ).listenForWakes();
+
+      expect(
+        await hungDisconnectBridge.onWake!().timeout(
+          const Duration(seconds: 2),
+        ),
+        isTrue,
+      );
+    },
+  );
 }

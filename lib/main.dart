@@ -107,7 +107,8 @@ void phoneBackupBackgroundMain() => AppLog.instance.guard(() async {
 /// Headless entrypoint started by `NotificationSyncBackground.kt` on Android
 /// and `NotificationSyncBackground` in `AppDelegate.swift` on iOS when the OS
 /// runs a periodic background notification refresh while Quark is closed
-/// (#5524).
+/// (#5524). Loads Android's instant-chat opt-in state before listening for
+/// wakes so periodic chat fallback stays suppressed when active (#6030).
 @pragma('vm:entry-point')
 void notificationSyncBackgroundMain() => AppLog.instance.guard(() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -115,6 +116,7 @@ void notificationSyncBackgroundMain() => AppLog.instance.guard(() async {
   AppLog.instance.info('Started in the background for notification sync');
   await AppSettings.instance.load();
   installLocalTrustHttpOverrides();
+  await InstantChatServiceController.instance.load();
   BackgroundNotificationsController.instance.listenForWakes();
 });
 

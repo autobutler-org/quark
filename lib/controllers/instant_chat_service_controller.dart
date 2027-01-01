@@ -110,6 +110,17 @@ class InstantChatServiceController extends ChangeNotifier with SafeNotifier {
     super.dispose();
   }
 
+  /// Resets loaded and started state between tests.
+  @visibleForTesting
+  void resetForTest() {
+    _sessionToken?.removeListener(_onSessionChanged);
+    _sessionToken = null;
+    _started = false;
+    _hasLoaded = false;
+    _enabled = false;
+    _isSaving = false;
+  }
+
   static ValueListenable<String?> _appSession() =>
       AppSettings.instance.sessionTokenNotifier;
 }

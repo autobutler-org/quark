@@ -5,6 +5,7 @@ import 'package:quark/controllers/calendar_alerts_controller.dart';
 import 'package:quark/controllers/chat_alerts_controller.dart';
 import 'package:quark/controllers/chat_mention_finder.dart';
 import 'package:quark/controllers/chat_nicknames_controller.dart';
+import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/instant_chat_service_controller.dart';
 import 'package:quark/controllers/morning_summary_controller.dart';
 import 'package:quark/models/app_notification.dart';
@@ -20,6 +21,7 @@ import 'package:quark/services/notifications_service.dart';
 import 'package:quark/services/settings_service.dart';
 import 'package:quark/utils/activity_text.dart';
 import 'package:quark/utils/app_log.dart';
+import 'package:quark/utils/connection_config.dart';
 
 /// Coordinates lightweight periodic background sync on Android (WorkManager
 /// every 15 minutes) and iOS (`BGAppRefreshTask`) (#5524).
@@ -65,8 +67,12 @@ class BackgroundNotificationsController {
     Future<void> Function(BackgroundNotificationsState state) saveState =
         BackgroundNotificationsPrefs.save,
     Future<void> Function() clearState = BackgroundNotificationsPrefs.clear,
-    bool Function()? skipChatFallback,
+    FutureOr<bool> Function()? skipChatFallback,
     bool Function()? signInUnreadable,
+    Future<void> Function()? connectForWake,
+    Future<void> Function()? disconnectAfterWake,
+    Duration stoppedRunGrace = ConnectionConfig.backgroundStopGrace,
+    Duration disconnectTimeout = ConnectionConfig.backgroundDisconnectTimeout,
     DateTime Function() clock = DateTime.now,
   }) : _bridge = bridge ?? const BackgroundNotificationsChannel(),
        _session = session,
@@ -86,11 +92,15 @@ class BackgroundNotificationsController {
        _loadState = loadState,
        _saveState = saveState,
        _clearState = clearState,
-       _skipChatFallback =
-           skipChatFallback ??
-           (() => InstantChatServiceController.instance.enabled),
+       _skipChatFallback = skipChatFallback ?? _defaultSkipChatFallback,
        _signInUnreadable =
            signInUnreadable ?? (() => AppSettings.instance.sessionUnreadable),
+       _connectForWake =
+           connectForWake ?? ConnectionController.instance.connectForRun,
+       _disconnectAfterWake =
+           disconnectAfterWake ?? ConnectionController.instance.endRun,
+       _stoppedRunGrace = stoppedRunGrace,
+       _disconnectTimeout = disconnectTimeout,
        _clock = clock;
 
   /// The app's singleton controller.
@@ -121,14 +131,22 @@ class BackgroundNotificationsController {
   final Future<BackgroundNotificationsState> Function() _loadState;
   final Future<void> Function(BackgroundNotificationsState state) _saveState;
   final Future<void> Function() _clearState;
-  final bool Function() _skipChatFallback;
+  final FutureOr<bool> Function() _skipChatFallback;
   final bool Function() _signInUnreadable;
+  final Future<void> Function() _connectForWake;
+  final Future<void> Function() _disconnectAfterWake;
+  final Duration _stoppedRunGrace;
+  final Duration _disconnectTimeout;
   final DateTime Function() _clock;
 
   ValueListenable<String?>? _sessionToken;
   ValueListenable<String?>? _host;
   bool _started = false;
   bool _stopped = false;
+  int _wakes = 0;
+  Completer<void> _wakeStopped = Completer<void>();
+  Future<void>? _connecting;
+  Future<void>? _disconnecting;
   String? _lastSession;
   String? _lastHost;
 
@@ -144,7 +162,7 @@ class BackgroundNotificationsController {
     _host = _activeHost()..addListener(_onSessionOrHostChanged);
     _lastSession = _sessionToken?.value;
     _lastHost = _host?.value;
-    _bridge.listen(onWake: () => runOnce(), onStop: () => _stopped = true);
+    _bridge.listen(onWake: runOnce, onStop: _stopWake);
     await _updateSchedule();
   }
 
@@ -154,7 +172,14 @@ class BackgroundNotificationsController {
     if (!isSupported) return;
     _sessionToken ??= _session();
     _host ??= _activeHost();
-    _bridge.listen(onWake: () => runOnce(), onStop: () => _stopped = true);
+    _bridge.listen(onWake: runOnce, onStop: _stopWake);
+  }
+
+  void _stopWake() {
+    _stopped = true;
+    if (_wakes == 0 || _wakeStopped.isCompleted) return;
+    _wakeStopped.complete();
+    _disconnecting ??= _disconnect();
   }
 
   void _onSessionOrHostChanged() {
@@ -178,10 +203,12 @@ class BackgroundNotificationsController {
   /// Runs one background notification sync pass. Returns true when the pass
   /// completed cleanly (or had nothing to do). Never throws.
   ///
+  /// Resolves home or remote-access connectivity before syncing and tears down
+  /// any background tunnel within a bounded timeout when the pass ends (#6030).
+  ///
   /// When the phone would not let the saved sign-in be read, it returns false
   /// and stays scheduled, since that is not a sign-out (#5602).
   Future<bool> runOnce() async {
-    _stopped = false;
     final token = (_sessionToken ?? _session()).value;
     if (token == null || token.isEmpty) {
       if (_signInUnreadable()) {
@@ -195,6 +222,51 @@ class BackgroundNotificationsController {
       return true;
     }
 
+    if (_wakes++ == 0) {
+      _stopped = false;
+      _wakeStopped = Completer<void>();
+      _disconnecting = null;
+    }
+    final stopped = _wakeStopped;
+    try {
+      await _connect(stopped.future);
+      if (_stopped || stopped.isCompleted) return false;
+      final pass = _runPass();
+      return await Future.any([
+        pass,
+        stopped.future.then(
+          (_) => pass.timeout(_stoppedRunGrace, onTimeout: () => false),
+        ),
+      ]);
+    } finally {
+      if (--_wakes == 0) {
+        await (_disconnecting ??= _disconnect());
+      }
+    }
+  }
+
+  Future<void> _connect(Future<void> stopped) async {
+    final connecting = _connecting ??= _connectForWake()
+        .catchError((Object e) {
+          debugPrint(
+            '[background_notifications_controller.dart] Cannot connect: $e',
+          );
+        })
+        .whenComplete(() => _connecting = null);
+    await Future.any([connecting, stopped]);
+  }
+
+  Future<void> _disconnect() async {
+    try {
+      await _disconnectAfterWake().timeout(_disconnectTimeout);
+    } catch (e) {
+      debugPrint(
+        '[background_notifications_controller.dart] Cannot disconnect: $e',
+      );
+    }
+  }
+
+  Future<bool> _runPass() async {
     final now = _clock();
     final allowed = await _safeAllowed();
 
@@ -256,7 +328,7 @@ class BackgroundNotificationsController {
     }
 
     // 3. Fallback unread chat alerts when instant chat delivery is not active.
-    if (!_stopped && !_skipChatFallback()) {
+    if (!_stopped && !await _safeSkipChatFallback()) {
       try {
         final (settings, channels) = await (
           _loadMySettings(),
@@ -473,6 +545,14 @@ class BackgroundNotificationsController {
     }
   }
 
+  Future<bool> _safeSkipChatFallback() async {
+    try {
+      return await _skipChatFallback();
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _safeRun(Future<void> Function() task, String label) async {
     try {
       await task();
@@ -526,5 +606,13 @@ class BackgroundNotificationsController {
   static Future<void> _defaultPlanMorningSummary() async {
     MorningSummaryController.instance.start();
     await MorningSummaryController.instance.plan();
+  }
+
+  static Future<bool> _defaultSkipChatFallback() async {
+    final instantChat = InstantChatServiceController.instance;
+    if (!instantChat.hasLoaded) {
+      await instantChat.load();
+    }
+    return instantChat.enabled;
   }
 }
