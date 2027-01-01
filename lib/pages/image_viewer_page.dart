@@ -76,7 +76,6 @@ import 'package:quark/utils/shared_library_copy.dart';
 import 'package:quark/utils/thumbnail_version.dart';
 import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
 import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
-import 'package:quark_icons/quark_icons.dart';
 
 const _kSidebarOpenKey = 'photo_viewer_sidebar_open';
 const _kSidebarWidthKey = 'sidebar_photo_viewer_width';
@@ -2193,7 +2192,6 @@ class _ImageViewerPageState extends State<ImageViewerPage>
       onEditDate: editDate,
     );
     if (embedded != null) {
-      final showNav = _pageCount > 1;
       return Focus(
         key: const ValueKey('image_viewer_focus'),
         focusNode: _focusNode,
@@ -2206,63 +2204,25 @@ class _ImageViewerPageState extends State<ImageViewerPage>
               title: _currentName,
               fileNameForIcon: _currentName,
               hasDownloadAction: _currentRelPath != null,
-              actions: [
-                if (showNav) ...[
-                  QuarkBarIconButton(
-                    key: const ValueKey('image_viewer_previous'),
-                    icon: QuarkIcons.chevron_left,
-                    tooltip: 'Previous (←)',
-                    onPressed: _hasPrev ? () => _goToPage(-1) : null,
-                  ),
-                  QuarkBarIconButton(
-                    key: const ValueKey('image_viewer_next'),
-                    icon: QuarkIcons.chevron_right,
-                    tooltip: 'Next (→)',
-                    onPressed: _hasNext ? () => _goToPage(1) : null,
-                  ),
-                ],
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_favorite'),
-                  icon: _isFavorite ? QuarkIcons.star : QuarkIcons.star_border,
-                  tooltip: 'Favorite (F)',
-                  onPressed: _toggleFavorite,
-                ),
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_rotate'),
-                  icon: QuarkIcons.rotate_90_degrees_cw_outlined,
-                  tooltip: 'Rotate 90° CW (R)',
-                  onPressed: _rotate,
-                ),
-                if (_currentRelPath != null)
-                  QuarkBarIconButton(
-                    key: const ValueKey('image_viewer_download'),
-                    icon: QuarkIcons.download_outlined,
-                    tooltip: 'Download',
-                    onPressed: _download,
-                  ),
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_info'),
-                  icon: _infoOpen ? QuarkIcons.info : QuarkIcons.info_outline,
-                  tooltip: 'Info (I)',
-                  onPressed: _toggleInfo,
-                ),
-                if (!moreMenu.isEmpty)
-                  Builder(
-                    builder: (context) => QuarkBarIconButton(
-                      key: const ValueKey('image_viewer_more'),
-                      icon: QuarkIcons.more_vert,
-                      tooltip: 'More options',
-                      onPressed: () =>
-                          moreMenu.showAt(context, quarkMenuAnchor(context)),
-                    ),
-                  ),
-                QuarkBarIconButton(
-                  key: const ValueKey('image_viewer_shortcuts'),
-                  icon: QuarkIcons.keyboard_outlined,
-                  tooltip: 'Keyboard shortcuts (?)',
-                  onPressed: () => _showShortcutsDialog(context),
-                ),
-              ],
+              actions: ImageViewerAppBar.desktopActions(
+                showNav: _pageCount > 1,
+                hasPrev: _hasPrev,
+                hasNext: _hasNext,
+                onPrevious: () => _goToPage(-1),
+                onNext: () => _goToPage(1),
+                isFavorite: _isFavorite,
+                sidebarOpen: _infoOpen,
+                relPath: _currentRelPath,
+                onToggleFavorite: _toggleFavorite,
+                onRotate: _rotate,
+                onDownload: _download,
+                onSaveToDevice: widget.onSaveToDevice,
+                onSaveToFiles: widget.onSaveToFiles,
+                onEdit: canEdit ? _edit : null,
+                onToggleSidebar: _toggleInfo,
+                onShowShortcuts: () => _showShortcutsDialog(context),
+                moreMenu: moreMenu,
+              ),
             ),
             Expanded(
               child: ColoredBox(color: Colors.black, child: desktopBody),

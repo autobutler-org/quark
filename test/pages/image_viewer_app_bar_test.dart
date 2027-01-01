@@ -1,17 +1,23 @@
 import 'package:flutter/gestures.dart';
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quark/controllers/photo_tags_controller.dart';
 import 'package:quark/models/photo_metadata.dart';
 import 'package:quark/pages/image_viewer_page.dart';
+import 'package:quark/pages/photo_edit_page.dart';
+import 'package:quark/services/api_base_path.dart';
 import 'package:quark/widgets/image_viewer/metadata_drawer.dart';
 import 'package:quark/widgets/image_viewer/metadata_sidebar.dart';
+import 'package:quark/widgets/layout/embedded_file_pane_scope.dart';
+import 'package:quark/widgets/layout/embedded_file_viewer_header.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/fake_quark_http.dart';
 import '../support/tap_target_guidelines.dart' show setViewport;
 
 /// #1709: the app bar carried a close button plus eight more icons, so on a
@@ -32,6 +38,7 @@ void main() {
   const phoneSize = Size(390, 844);
   const desktopSize = Size(1400, 900);
 
+  useFakeQuark();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   /// Pumps the viewer on photo 1 of 3. `relPath` stays null so no metadata
@@ -393,5 +400,141 @@ void main() {
         );
       },
     );
+  });
+
+  group('embedded split-view header (#6027)', () {
+    PhotoTagsController noTags() => PhotoTagsController(
+      listTags: () async => const [],
+      listTagsOnPhoto: (_) async => const [],
+    );
+
+    PhotoMetadata sampleMetadata() => PhotoMetadata(
+      fileName: 'beach.png',
+      fileSize: 2048,
+      mtime: DateTime(2026, 5, 10),
+      width: 64,
+      height: 64,
+      albums: const [],
+    );
+
+    setUp(() {
+      answerWith((request) {
+        if (request.url.path == '$apiBasePath/photos/metadata') {
+          return http.Response(
+            jsonEncode({
+              'fileName': 'beach.png',
+              'fileSize': bytes.length,
+              'mtime': 1700000000,
+              'width': 64,
+              'height': 64,
+              'albums': <Object>[],
+            }),
+            200,
+          );
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+    });
+
+    testWidgets(
+      'exposes Edit for editable Quark photos and opens PhotoEditPage',
+      (tester) async {
+        setViewport(tester, desktopSize);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: EmbeddedFilePaneScope(
+                isSidebarCollapsed: false,
+                onToggleSidebar: () {},
+                child: ImageViewerPage(
+                  key: const ValueKey('quark_photo_and_video'),
+                  bytes: bytes,
+                  name: 'beach.png',
+                  relPath: 'Trip/beach.png',
+                  serial: 'USB1',
+                  photoTags: noTags(),
+                  getPhotoMetadata: (relPath, {serial}) async =>
+                      sampleMetadata(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(EmbeddedFileViewerHeader), findsOneWidget);
+        final editButton = find.byKey(const ValueKey('image_viewer_edit'));
+        expect(editButton, findsOneWidget);
+
+        await tester.tap(editButton);
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+        }
+        await tester.pump();
+
+        final editor = tester.widget<PhotoEditPage>(find.byType(PhotoEditPage));
+        expect(editor.relPath, 'Trip/beach.png');
+        expect(editor.serial, 'USB1');
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('omits Edit for read-only non-Quark previews and video pages', (
+      tester,
+    ) async {
+      setViewport(tester, desktopSize);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EmbeddedFilePaneScope(
+              isSidebarCollapsed: false,
+              onToggleSidebar: () {},
+              child: ImageViewerPage(bytes: bytes, name: 'archive_entry.png'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(EmbeddedFileViewerHeader), findsOneWidget);
+      expect(find.byKey(const ValueKey('image_viewer_edit')), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EmbeddedFilePaneScope(
+              isSidebarCollapsed: false,
+              onToggleSidebar: () {},
+              child: ImageViewerPage(
+                key: const ValueKey('quark_photo_and_video'),
+                bytes: bytes,
+                name: 'beach.png',
+                relPath: 'Trip/beach.png',
+                imageCount: 2,
+                photoTags: noTags(),
+                getPhotoMetadata: (relPath, {serial}) async => sampleMetadata(),
+                videoAt: (index) => index == 1
+                    ? (
+                        url: Uri.parse('http://localhost/clip.mp4'),
+                        name: 'clip.mp4',
+                      )
+                    : null,
+                onLoadImage: (index) async =>
+                    (bytes, 'beach.png', 'Trip/beach.png', null),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('image_viewer_edit')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('image_viewer_next')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('image_viewer_edit')), findsNothing);
+    });
   });
 }
