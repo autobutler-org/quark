@@ -301,6 +301,7 @@ const _kindByExtension = {
   '.mov': FileKind.video,
   '.mkv': FileKind.video,
   '.wmv': FileKind.video,
+  '.asf': FileKind.video,
   '.flv': FileKind.video,
   '.3gp': FileKind.video,
   '.3g2': FileKind.video,

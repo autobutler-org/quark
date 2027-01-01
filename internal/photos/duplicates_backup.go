@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"github.com/autobutler-org/quark/internal/db"
 	"github.com/autobutler-org/quark/internal/trash"
+	"github.com/autobutler-org/quark/internal/videos"
 	"github.com/autobutler-org/quark/pkg/util/accessutil"
 	"github.com/autobutler-org/quark/pkg/util/eventbus"
 	"github.com/autobutler-org/quark/pkg/util/storageutil"
@@ -228,8 +229,12 @@ func storeFileHash(params StoreContentHashParams, relPath string) error {
 // projection, its media kinds, its caption and its upright size from source,
 // spelled as relPath for its format. A photo with no date or no position, or EXIF that will not decode, has none: it sorts by its other
 // date, stays off the map, and is not read again. Only a failure to rewind
-// the file is an error.
+// the file is an error. An ASF or AVI video's header stands in for EXIF
+// (#6089).
 func readExifFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
+	if videos.IsLegacyContainer(relPath) {
+		return readLegacyVideoFacts(source, relPath)
+	}
 	if _, err := source.Seek(0, io.SeekStart); err != nil {
 		return exifFacts{}, fmt.Errorf("rewind photo: %w", err)
 	}
@@ -256,6 +261,35 @@ func readExifFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
 		facts.projection = projection.Kind
 	}
 	facts.caption = exif.Caption
+	return facts, nil
+}
+
+// readLegacyVideoFacts reads what an ASF or AVI video's header says in
+// place of EXIF (#6089): its recorded date, its size and its media kinds. A
+// header that will not parse, or a source that cannot be read at an offset,
+// gives the kinds its name and type give it and no date, as EXIF that will
+// not decode does. Only a failure to measure the file is an error.
+func readLegacyVideoFacts(source io.ReadSeeker, relPath string) (exifFacts, error) {
+	media := MediaFacts{RelPath: relPath, MimeType: vfs.MimeTypeForName(relPath)}
+	facts := exifFacts{kinds: MediaKinds(media)}
+	at, ok := source.(io.ReaderAt)
+	if !ok {
+		return facts, nil
+	}
+	size, err := source.Seek(0, io.SeekEnd)
+	if err != nil {
+		return exifFacts{}, fmt.Errorf("measure video: %w", err)
+	}
+	header, err := videos.ReadLegacyHeader(at, size, relPath)
+	if err != nil {
+		return facts, nil
+	}
+	media.FrameRate = header.Framerate
+	facts.kinds = MediaKinds(media)
+	facts.width, facts.height = header.Width, header.Height
+	if !header.RecordedAt.IsZero() {
+		facts.takenAt = sql.NullTime{Time: header.RecordedAt, Valid: true}
+	}
 	return facts, nil
 }
 

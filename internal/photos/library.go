@@ -1042,8 +1042,10 @@ func fillTakenDates(params ListPhotosParams, photos []PhotoSummary) (int, error)
 
 	var unread []int
 	for i, photo := range photos {
-		// A video has no EXIF to read; it sorts by its date added.
-		if photo.IsVideo {
+		// A video has no EXIF to read, and sorts by its date added unless it
+		// is an ASF or AVI file, whose header carries a recorded date
+		// (#6089).
+		if photo.IsVideo && !videos.IsLegacyContainer(photo.RelPath) {
 			continue
 		}
 		key := DuplicatePhoto{DeviceSerial: photo.Serial, RelPath: accessutil.Canonical(photo.RelPath)}
@@ -1081,8 +1083,8 @@ func fillTakenDates(params ListPhotosParams, photos []PhotoSummary) (int, error)
 // because their capture date has not been read yet (#4830). It reads only the
 // dates already recorded, so asking about a span never opens a file; the
 // photo index pass and Taken-sorted listings date the rest, and a later ask
-// finds them. A video, which has no capture date to read, counts by its date
-// added. Without Queries no photo is dated, so only videos can match.
+// finds them. A video with no recorded date stored counts by its date added.
+// Without Queries no photo is dated, so only videos can match.
 func keepTakenWithin(params ListPhotosParams, photos []PhotoSummary) ([]PhotoSummary, int, error) {
 	taken := map[DuplicatePhoto]time.Time{}
 	checked := map[DuplicatePhoto]bool{}
@@ -1179,7 +1181,8 @@ func fillDurations(params ListPhotosParams, page []PhotoSummary) {
 	}
 }
 
-// probeDuration reads one video's length from its headers.
+// probeDuration reads one video's length from its headers, an ASF or AVI
+// file's included (#6089).
 func probeDuration(params ListPhotosParams, item PhotoSummary) (time.Duration, error) {
 	fsys, err := vfs.FilesFS(params.Registry, item.Serial)
 	if err != nil {
@@ -1190,7 +1193,7 @@ func probeDuration(params ListPhotosParams, item PhotoSummary) (time.Duration, e
 		return 0, err
 	}
 	defer src.Close()
-	info, err := videos.ProbeSource(params.Ctx, src)
+	info, err := videos.ProbeHeaders(params.Ctx, src)
 	if err != nil {
 		return 0, err
 	}
@@ -2337,7 +2340,8 @@ func backfillVideos(params BackfillHashesParams, todo []videoBackfill, result *B
 // backfillVideo reads one video's container header (for media kinds and upright
 // size) and streams its bytes for a SHA-256 content hash, storing whichever
 // fields were missing with no perceptual dHash. The row's capture date is left
-// unread: a video sorts by its date added.
+// unread: a video sorts by its date added, and an ASF or AVI file's recorded
+// date is read by a listing sorted by date taken (#6089).
 func backfillVideo(params BackfillHashesParams, item videoBackfill) error {
 	release, err := acquireBackfillSlot(params)
 	if err != nil {
@@ -2359,7 +2363,7 @@ func backfillVideo(params BackfillHashesParams, item videoBackfill) error {
 		if err != nil {
 			return err
 		}
-		if info, probeErr := videos.ProbeSource(params.Ctx, src); probeErr == nil {
+		if info, probeErr := videos.ProbeHeaders(params.Ctx, src); probeErr == nil {
 			facts.FrameRate = info.Framerate
 			width, height = info.Width, info.Height
 			// A quarter turn plays a portrait video upright (#4540).

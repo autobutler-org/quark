@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:quark/models/server_identity.dart';
@@ -391,6 +392,31 @@ void main() {
       expect(Errors.unsupportedVideoCodec.toLowerCase(), contains('codec'));
       expect(Errors.unsupportedVideoCodec, contains('Download'));
       expect(Errors.unplayableMedia.toLowerCase(), isNot(contains('codec')));
+    });
+
+    // #6089: the format sentence says where the video can't play, never
+    // "in-browser" on a phone, and what to do next.
+    test('format copy names where it cannot play and what to do', () {
+      final browser = Errors.unsupportedVideoFormat('.WMV', isBrowser: true);
+      expect(browser, allOf(contains('.WMV'), contains('web browser')));
+      expect(browser, contains('Download it'));
+      final phone = Errors.unsupportedVideoFormat(
+        '.AVI',
+        isBrowser: false,
+        platform: TargetPlatform.android,
+      );
+      expect(phone, allOf(contains('.AVI'), contains('this phone')));
+      expect(phone, contains('Download it'));
+      expect(phone.toLowerCase(), isNot(contains('browser')));
+      final computer = Errors.unsupportedVideoFormat(
+        '.MPG',
+        isBrowser: false,
+        platform: TargetPlatform.windows,
+      );
+      expect(computer, contains('this computer'));
+      for (final copy in [browser, phone, computer]) {
+        expect(copy.toLowerCase(), isNot(contains('codec')));
+      }
     });
 
     test(

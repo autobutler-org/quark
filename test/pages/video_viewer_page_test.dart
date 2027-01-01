@@ -18,6 +18,7 @@ import 'package:quark/services/api_base_path.dart';
 import 'package:quark/services/events_service.dart';
 import 'package:quark/services/files_service.dart';
 import 'package:quark/utils/error_text.dart';
+import 'package:quark/utils/file_kind.dart';
 import 'package:quark/utils/file_viewer_actions.dart';
 import 'package:quark/widgets/jobs/job_finish_announcer.dart';
 import 'package:quark/widgets/video_viewer/inline_video_player.dart';
@@ -296,6 +297,24 @@ void main() {
         fileName: 'clip.avi',
         outcome: const _Outcome.unopenable(),
         playbackMessage: Errors.unsupportedVideoFormat('.AVI'),
+        expectsDownload: true,
+      ),
+      // #6089: old home-video formats that used to fall to the codec or
+      // generic sentence name their format and offer Download.
+      for (final name in ['home.wmv', 'home.asf', 'dvd.mpg', 'dvd.mpeg'])
+        _Clip(
+          fileName: name,
+          outcome: const _Outcome.unopenable(),
+          playbackMessage: Errors.unsupportedVideoFormat(
+            fileExtension(name).toUpperCase(),
+          ),
+          expectsDownload: true,
+        ),
+      // A 3G2 the player opens with no picture is its format, not its codec.
+      _Clip(
+        fileName: 'phone.3g2',
+        outcome: const _Outcome.noPicture(),
+        playbackMessage: Errors.unsupportedVideoFormat('.3G2'),
         expectsDownload: true,
       ),
       _Clip(
