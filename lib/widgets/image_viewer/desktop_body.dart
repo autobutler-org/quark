@@ -74,6 +74,61 @@ class DesktopBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final features = QuarkDisplayFeatures.of(context);
+    final split = features.splitFor(
+      direction: Directionality.of(context),
+      edge: QuarkPaneEdge.end,
+    );
+    final metadataSidebar = MetadataSidebar(
+      name: name,
+      fileSize: fileSize,
+      metadata: metadata,
+      loading: loading,
+      onAlbumTap: onAlbumTap,
+      caption: caption,
+      tags: tags,
+      onEditLocation: onEditLocation,
+      onEditDate: onEditDate,
+    );
+    if (split != null) {
+      final scopedPhoto = QuarkDisplayFeatures.scopeToSubScreen(
+        context,
+        split.contentSubScreen,
+        child: photoArea,
+      );
+      final keepSplitWhenClosed =
+          features.isBookPosture ||
+          (features.verticalHingeBounds?.width ?? 0) > 0;
+      return Row(
+        children: [
+          if (sidebarOpen || !keepSplitWhenClosed)
+            Expanded(child: scopedPhoto)
+          else ...[
+            SizedBox(width: split.contentSubScreen.width, child: scopedPhoto),
+            const Spacer(),
+          ],
+          QuarkResizablePane(
+            id: 'photo_viewer',
+            semanticLabel: 'Resize photo details',
+            edge: QuarkPaneEdge.end,
+            width: split.paneWidth,
+            defaultWidth: defaultSidebarWidth,
+            minWidth: 0,
+            maxWidth: double.infinity,
+            maxFraction: 1,
+            seamWidth: split.seamWidth,
+            isCollapsed: !sidebarOpen,
+            onWidthChanged: onSidebarWidthChanged,
+            onCollapsedChanged: (collapsed) => onSidebarOpenChanged(!collapsed),
+            child: QuarkDisplayFeatures.scopeToSubScreen(
+              context,
+              split.paneSubScreen,
+              child: metadataSidebar,
+            ),
+          ),
+        ],
+      );
+    }
     return Row(
       children: [
         Expanded(child: photoArea),
@@ -86,17 +141,7 @@ class DesktopBody extends StatelessWidget {
           isCollapsed: !sidebarOpen,
           onWidthChanged: onSidebarWidthChanged,
           onCollapsedChanged: (collapsed) => onSidebarOpenChanged(!collapsed),
-          child: MetadataSidebar(
-            name: name,
-            fileSize: fileSize,
-            metadata: metadata,
-            loading: loading,
-            onAlbumTap: onAlbumTap,
-            caption: caption,
-            tags: tags,
-            onEditLocation: onEditLocation,
-            onEditDate: onEditDate,
-          ),
+          child: metadataSidebar,
         ),
       ],
     );

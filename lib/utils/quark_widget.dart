@@ -1,7 +1,8 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart' as material;
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' as material;
+import 'package:quark_widgets/quark_widgets.dart' show QuarkDisplayFeatures;
 
 /// Platform-aware stand-ins for Material widgets: a Cupertino dialog or text field on iOS, and the Material one
 /// everywhere else.
@@ -14,17 +15,23 @@ class QuarkWidget {
     required Widget Function(BuildContext) builder,
     bool useRootNavigator = true,
   }) {
+    Widget wrappedBuilder(BuildContext _) => Builder(
+      builder: (subScreenContext) => QuarkDisplayFeatures.of(
+        subScreenContext,
+      ).avoidSubScreen(subScreenContext, child: builder(subScreenContext)),
+    );
+
     if (_useCupertino) {
       return showCupertinoDialog<T>(
         context: context,
-        builder: builder,
+        builder: wrappedBuilder,
         useRootNavigator: useRootNavigator,
       );
     }
 
     return material.showDialog<T>(
       context: context,
-      builder: builder,
+      builder: wrappedBuilder,
       useRootNavigator: useRootNavigator,
     );
   }

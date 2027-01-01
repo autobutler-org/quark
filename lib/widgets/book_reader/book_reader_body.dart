@@ -307,181 +307,285 @@ class BookReaderBody extends StatelessWidget {
         ),
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: Stack(
-            children: [
-              Positioned.fill(child: view),
-              if (reading &&
-                  backTo != null &&
-                  openNote == null &&
-                  !(lookupController?.isOpen ?? false) &&
-                  !autoAdvance &&
-                  !readAloudActive)
-                Positioned(
-                  left: tokens.spacingMd,
-                  right: tokens.spacingMd,
-                  bottom: tokens.spacingMd,
-                  child: Center(
-                    child: QuarkBookBackChip(
-                      label: 'Back to $backTo',
-                      onBack: controller.goBack,
-                      onDismiss: controller.forgetJumps,
-                    ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final features = QuarkDisplayFeatures.of(context);
+        final tabletop = features.tabletopSplitFor(
+          bodyHeight: constraints.maxHeight,
+          bottomInset: MediaQuery.viewInsetsOf(context).bottom,
+        );
+        final useTabletop =
+            tabletop != null &&
+            tabletop.topHeight > 0 &&
+            tabletop.bottomHeight > 0;
+        final verticalSplit = useTabletop
+            ? null
+            : features.splitFor(
+                direction: Directionality.of(context),
+                minSeamWidth: 0,
+              );
+        final startPaneWidth = verticalSplit?.paneWidth;
+
+        Widget constrainToStartPane(Widget child) => startPaneWidth == null
+            ? child
+            : Align(
+                alignment: AlignmentDirectional.bottomStart,
+                child: SizedBox(width: startPaneWidth, child: child),
+              );
+
+        final overlays = <Widget>[
+          if (reading &&
+              backTo != null &&
+              openNote == null &&
+              !(lookupController?.isOpen ?? false) &&
+              !autoAdvance &&
+              !readAloudActive)
+            Positioned(
+              left: tokens.spacingMd,
+              right: tokens.spacingMd,
+              bottom: tokens.spacingMd,
+              child: constrainToStartPane(
+                Center(
+                  child: QuarkBookBackChip(
+                    label: 'Back to $backTo',
+                    onBack: controller.goBack,
+                    onDismiss: controller.forgetJumps,
                   ),
                 ),
-              if (notice != null &&
-                  onGoBack != null &&
-                  onDismissResumeNotice != null)
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: BookResumeNotice(
-                    message: notice.message,
-                    onGoBack: onGoBack!,
-                    onDismiss: onDismissResumeNotice!,
-                  ),
-                ),
-              if (reading && openNote != null)
-                Positioned.fill(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: GestureDetector(
-                          key: const ValueKey('book_note_barrier'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: controller.closeNote,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: MediaQuery.withNoTextScaling(
-                          child: QuarkBookNoteSheet(
-                            blocks: openNote.blocks,
-                            style: controller.readerStyle,
-                            onClose: controller.closeNote,
-                            onGoToNote: controller.goToOpenNote,
-                            onLinkTap: onOpenLink,
-                            onLocatorTap: controller.followLink,
-                            onNoteTap: controller.openNote,
-                            onImageTap: onOpenImage,
-                            imageBuilder: buildInlinePicture,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (reading &&
-                  lookupController != null &&
-                  lookupController!.isOpen)
-                Positioned.fill(
-                  child: BookLookupOverlay(
-                    controller: lookupController!,
-                    style: controller.readerStyle,
-                    onSearchInBook: onLookupSearchInBook,
-                    onSearchWeb: onLookupSearchWeb,
-                    onOpenSettings: onLookupOpenSettings,
-                  ),
-                ),
-              if (reading && autoAdvance)
-                Positioned(
-                  left: tokens.spacingMd,
-                  right: tokens.spacingMd,
-                  bottom: tokens.spacingMd,
-                  child: Center(
-                    child: QuarkBookAutoAdvanceBar(
-                      wordsPerMinute: controller.autoAdvanceWpm,
-                      isPaused: controller.autoAdvancePaused,
-                      onSlower: controller.canSlowDownAutoAdvance
-                          ? controller.slowerAutoAdvance
-                          : null,
-                      onFaster: controller.canSpeedUpAutoAdvance
-                          ? controller.fasterAutoAdvance
-                          : null,
-                      onTogglePause: controller.toggleAutoAdvancePause,
-                      onStop: controller.stopAutoAdvance,
-                    ),
-                  ),
-                ),
-              if (reading && readAloudActive)
-                Positioned(
-                  left: tokens.spacingMd,
-                  right: tokens.spacingMd,
-                  bottom: tokens.spacingMd,
-                  child: Center(
-                    child: QuarkBookReadAloudBar(
-                      isPlaying: readAloudController!.isPlaying,
-                      speed: readAloudController.speed,
-                      speeds: ReadAloudConfig.speeds,
-                      sleepAfter: ReadAloudConfig.sleepDurations,
-                      sleepRemaining: readAloudController.sleepRemaining,
-                      sleepAtChapterEnd: readAloudController.sleepAtChapterEnd,
-                      onPreviousSentence: readAloudController.canGoPrevious
-                          ? () => unawaited(
-                              readAloudController.previousSentence(),
-                            )
-                          : null,
-                      onTogglePlayPause: () =>
-                          unawaited(readAloudController.togglePlayPause()),
-                      onNextSentence: readAloudController.canGoNext
-                          ? () => unawaited(readAloudController.nextSentence())
-                          : null,
-                      onSpeedSelected: (s) =>
-                          unawaited(readAloudController.setSpeed(s)),
-                      onSleepAfter: readAloudController.setSleepAfter,
-                      onSleepAtChapterEnd:
-                          readAloudController.setSleepAtChapterEnd,
-                      onSleepOff: readAloudController.cancelSleepTimer,
-                      onOpenVoices: onOpenReadAloudVoices,
-                      onStop: () => unawaited(readAloudController.stop()),
-                      error: readAloudController.error,
-                      onRetry: readAloudController.canRetryChapter
-                          ? () => unawaited(readAloudController.retryChapter())
-                          : null,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (reading &&
-            autoAdvance &&
-            controller.readingMode == BookReadingMode.paged)
-          QuarkBookCountdownLine(
-            progress: controller.autoAdvanceProgress,
-            isPaused: controller.autoAdvancePaused,
-          ),
-        if (reading && showScrubber)
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.card,
-              border: Border(top: BorderSide(color: tokens.border)),
-            ),
-            child: Padding(
-              padding: EdgeInsets.symmetric(vertical: tokens.spacingSm),
-              child: QuarkBookScrubber(
-                progress: controller.progress,
-                chapterStarts: controller.chapterStarts,
-                chapterNames: controller.chapterNames,
-                onSeek: controller.goToFraction,
-                onChapterSelected: controller.goToChapter,
               ),
             ),
-          ),
-        if (reading)
-          QuarkBookFooter(
-            display: controller.readerSettings.progressDisplay,
-            currentPage: pages?.current,
-            totalPages: pages?.total,
-            progress: controller.currentProgress,
-            chapterTimeLeft: controller.chapterTimeLeft,
-            bookTimeLeft: controller.bookTimeLeft,
-            now: controller.clock(),
-            onTap: controller.cycleProgressDisplay,
-          ),
-      ],
+          if (notice != null &&
+              onGoBack != null &&
+              onDismissResumeNotice != null)
+            Align(
+              alignment: Alignment.bottomCenter,
+              child: constrainToStartPane(
+                BookResumeNotice(
+                  message: notice.message,
+                  onGoBack: onGoBack!,
+                  onDismiss: onDismissResumeNotice!,
+                ),
+              ),
+            ),
+          if (reading && openNote != null)
+            Positioned.fill(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      key: const ValueKey('book_note_barrier'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: controller.closeNote,
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: constrainToStartPane(
+                      MediaQuery.withNoTextScaling(
+                        child: QuarkBookNoteSheet(
+                          blocks: openNote.blocks,
+                          style: controller.readerStyle,
+                          onClose: controller.closeNote,
+                          onGoToNote: controller.goToOpenNote,
+                          onLinkTap: onOpenLink,
+                          onLocatorTap: controller.followLink,
+                          onNoteTap: controller.openNote,
+                          onImageTap: onOpenImage,
+                          imageBuilder: buildInlinePicture,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (reading && lookupController != null && lookupController!.isOpen)
+            Positioned.fill(
+              child: constrainToStartPane(
+                BookLookupOverlay(
+                  controller: lookupController!,
+                  style: controller.readerStyle,
+                  onSearchInBook: onLookupSearchInBook,
+                  onSearchWeb: onLookupSearchWeb,
+                  onOpenSettings: onLookupOpenSettings,
+                ),
+              ),
+            ),
+          if (reading && autoAdvance)
+            Positioned(
+              left: tokens.spacingMd,
+              right: tokens.spacingMd,
+              bottom: tokens.spacingMd,
+              child: constrainToStartPane(
+                Center(
+                  child: QuarkBookAutoAdvanceBar(
+                    wordsPerMinute: controller.autoAdvanceWpm,
+                    isPaused: controller.autoAdvancePaused,
+                    onSlower: controller.canSlowDownAutoAdvance
+                        ? controller.slowerAutoAdvance
+                        : null,
+                    onFaster: controller.canSpeedUpAutoAdvance
+                        ? controller.fasterAutoAdvance
+                        : null,
+                    onTogglePause: controller.toggleAutoAdvancePause,
+                    onStop: controller.stopAutoAdvance,
+                  ),
+                ),
+              ),
+            ),
+          if (reading && readAloudActive)
+            Positioned(
+              left: tokens.spacingMd,
+              right: tokens.spacingMd,
+              bottom: tokens.spacingMd,
+              child: constrainToStartPane(
+                Center(
+                  child: QuarkBookReadAloudBar(
+                    isPlaying: readAloudController!.isPlaying,
+                    speed: readAloudController.speed,
+                    speeds: ReadAloudConfig.speeds,
+                    sleepAfter: ReadAloudConfig.sleepDurations,
+                    sleepRemaining: readAloudController.sleepRemaining,
+                    sleepAtChapterEnd: readAloudController.sleepAtChapterEnd,
+                    onPreviousSentence: readAloudController.canGoPrevious
+                        ? () =>
+                              unawaited(readAloudController.previousSentence())
+                        : null,
+                    onTogglePlayPause: () =>
+                        unawaited(readAloudController.togglePlayPause()),
+                    onNextSentence: readAloudController.canGoNext
+                        ? () => unawaited(readAloudController.nextSentence())
+                        : null,
+                    onSpeedSelected: (s) =>
+                        unawaited(readAloudController.setSpeed(s)),
+                    onSleepAfter: readAloudController.setSleepAfter,
+                    onSleepAtChapterEnd:
+                        readAloudController.setSleepAtChapterEnd,
+                    onSleepOff: readAloudController.cancelSleepTimer,
+                    onOpenVoices: onOpenReadAloudVoices,
+                    onStop: () => unawaited(readAloudController.stop()),
+                    error: readAloudController.error,
+                    onRetry: readAloudController.canRetryChapter
+                        ? () => unawaited(readAloudController.retryChapter())
+                        : null,
+                  ),
+                ),
+              ),
+            ),
+        ];
+
+        final bottomBars = <Widget>[
+          if (reading &&
+              autoAdvance &&
+              controller.readingMode == BookReadingMode.paged)
+            QuarkBookCountdownLine(
+              progress: controller.autoAdvanceProgress,
+              isPaused: controller.autoAdvancePaused,
+            ),
+          if (reading && showScrubber)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: tokens.card,
+                border: Border(top: BorderSide(color: tokens.border)),
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: tokens.spacingSm),
+                child: constrainToStartPane(
+                  QuarkBookScrubber(
+                    progress: controller.progress,
+                    chapterStarts: controller.chapterStarts,
+                    chapterNames: controller.chapterNames,
+                    onSeek: controller.goToFraction,
+                    onChapterSelected: controller.goToChapter,
+                  ),
+                ),
+              ),
+            ),
+          if (reading)
+            ColoredBox(
+              color: tokens.card,
+              child: constrainToStartPane(
+                QuarkBookFooter(
+                  display: controller.readerSettings.progressDisplay,
+                  currentPage: pages?.current,
+                  totalPages: pages?.total,
+                  progress: controller.currentProgress,
+                  chapterTimeLeft: controller.chapterTimeLeft,
+                  bookTimeLeft: controller.bookTimeLeft,
+                  now: controller.clock(),
+                  onTap: controller.cycleProgressDisplay,
+                ),
+              ),
+            ),
+        ];
+
+        if (useTabletop) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: tabletop.topHeight,
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  tabletop.topSubScreen,
+                  child: view,
+                ),
+              ),
+              SizedBox(height: tabletop.seamHeight),
+              Expanded(
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  tabletop.bottomSubScreen,
+                  child: ColoredBox(
+                    color:
+                        controller.readerStyle.pageColor ?? tokens.background,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onTap:
+                                      controller.isLoading ||
+                                          error != null ||
+                                          hasSelection
+                                      ? null
+                                      : onToggleBars,
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                              ...overlays,
+                            ],
+                          ),
+                        ),
+                        ...bottomBars,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: view),
+                  ...overlays,
+                ],
+              ),
+            ),
+            ...bottomBars,
+          ],
+        );
+      },
     );
   }
 }

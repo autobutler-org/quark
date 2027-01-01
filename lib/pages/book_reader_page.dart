@@ -326,6 +326,9 @@ class _BookReaderPageState extends State<BookReaderPage>
   Future<void> _openReadAloudVoices(BuildContext context) async {
     await showModalBottomSheet<void>(
       context: context,
+      anchorPoint: QuarkDisplayFeatures.of(
+        context,
+      ).bottomSheetAnchor(Directionality.of(context)),
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: QuarkTokens.of(context).card,

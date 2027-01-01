@@ -106,58 +106,87 @@ class FileBrowserSplitView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final split = isSidebarCollapsed
+        ? null
+        : QuarkDisplayFeatures.of(
+            context,
+          ).splitFor(direction: Directionality.of(context));
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, _) => Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          QuarkResizablePane(
-            id: 'files_tree',
-            semanticLabel: 'Resize file tree',
-            width: sidebarWidth,
-            defaultWidth: QuarkSplitView.defaultSidebarWidth,
-            isCollapsed: isSidebarCollapsed,
-            onWidthChanged: onSidebarWidthChanged,
-            onCollapsedChanged: onSidebarCollapsedChanged,
-            child: Material(
-              key: const ValueKey('file_tree_sidebar'),
-              color: tokens.sidebar,
-              child: FileTreePanel(
-                controller: controller,
-                rootLabel: rootLabel,
-                isInitialLoad: isInitialLoad,
-                isAdmin: isAdmin,
-                extractingPaths: extractingPaths,
-                deviceSerials: deviceSerials,
-                onToggleFolder: onToggleFolder,
-                onSelectFile: onSelectFile,
-                onDispatchMenuAction: onDispatchMenuAction,
-                onVersionHistory: onVersionHistory,
-                onRetryRoot: onRetryRoot,
-                errorBuilder: errorBuilder,
-              ),
-            ),
+      builder: (context, _) {
+        final treeSurface = Material(
+          key: const ValueKey('file_tree_sidebar'),
+          color: tokens.sidebar,
+          child: FileTreePanel(
+            controller: controller,
+            rootLabel: rootLabel,
+            isInitialLoad: isInitialLoad,
+            isAdmin: isAdmin,
+            extractingPaths: extractingPaths,
+            deviceSerials: deviceSerials,
+            onToggleFolder: onToggleFolder,
+            onSelectFile: onSelectFile,
+            onDispatchMenuAction: onDispatchMenuAction,
+            onVersionHistory: onVersionHistory,
+            onRetryRoot: onRetryRoot,
+            errorBuilder: errorBuilder,
           ),
-          Expanded(
-            child: Material(
-              color: tokens.background,
-              child: EmbeddedFileViewer(
-                selectedFile: controller.selectedFile,
-                reloads: controller.selectedReloads,
-                isSidebarCollapsed: isSidebarCollapsed,
-                onToggleSidebar: () =>
-                    onSidebarCollapsedChanged(!isSidebarCollapsed),
-                onOpenFullPage: onOpenFullPage,
-                onBrowseArchive: onBrowseArchive,
-                onConvertSpreadsheet: onConvertSpreadsheet,
-                onSelectFilePath: onSelectFilePath,
-                onFileDeleted: onFileDeleted,
-                viewerBuilder: viewerBuilder,
-              ),
-            ),
+        );
+        final viewerSurface = Material(
+          color: tokens.background,
+          child: EmbeddedFileViewer(
+            selectedFile: controller.selectedFile,
+            reloads: controller.selectedReloads,
+            isSidebarCollapsed: isSidebarCollapsed,
+            onToggleSidebar: () =>
+                onSidebarCollapsedChanged(!isSidebarCollapsed),
+            onOpenFullPage: onOpenFullPage,
+            onBrowseArchive: onBrowseArchive,
+            onConvertSpreadsheet: onConvertSpreadsheet,
+            onSelectFilePath: onSelectFilePath,
+            onFileDeleted: onFileDeleted,
+            viewerBuilder: viewerBuilder,
           ),
-        ],
-      ),
+        );
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            QuarkResizablePane(
+              id: 'files_tree',
+              semanticLabel: 'Resize file tree',
+              width: split?.paneWidth ?? sidebarWidth,
+              defaultWidth: QuarkSplitView.defaultSidebarWidth,
+              minWidth: split == null ? QuarkResizablePane.defaultMinWidth : 0,
+              maxWidth: split == null
+                  ? QuarkResizablePane.defaultMaxWidth
+                  : double.infinity,
+              maxFraction: split == null
+                  ? QuarkResizablePane.defaultMaxFraction
+                  : 1,
+              seamWidth: split?.seamWidth ?? QuarkResizablePane.handleWidth,
+              isCollapsed: isSidebarCollapsed,
+              onWidthChanged: onSidebarWidthChanged,
+              onCollapsedChanged: onSidebarCollapsedChanged,
+              child: split == null
+                  ? treeSurface
+                  : QuarkDisplayFeatures.scopeToSubScreen(
+                      context,
+                      split.paneSubScreen,
+                      child: treeSurface,
+                    ),
+            ),
+            Expanded(
+              child: split == null
+                  ? viewerSurface
+                  : QuarkDisplayFeatures.scopeToSubScreen(
+                      context,
+                      split.contentSubScreen,
+                      child: viewerSurface,
+                    ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

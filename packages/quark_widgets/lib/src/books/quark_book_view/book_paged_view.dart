@@ -12,6 +12,7 @@ import 'package:quark_icons/quark_icons.dart';
 import '../../document_view/quark_document.dart';
 import '../../document_view/quark_document_view.dart';
 import '../../layout/quark_bar_icon_button.dart';
+import '../../layout/quark_display_features.dart';
 import '../../models/book_chapter.dart';
 import '../../models/book_highlight.dart';
 import '../../models/book_highlight_color.dart';
@@ -85,6 +86,7 @@ class _PageMetrics {
     required this.textDirection,
     required this.tokens,
     required this.textTheme,
+    this.startColumnWidth,
   });
 
   final double viewportWidth;
@@ -99,6 +101,7 @@ class _PageMetrics {
   final TextDirection textDirection;
   final QuarkTokens tokens;
   final TextTheme textTheme;
+  final double? startColumnWidth;
 
   int get spreadSize => twoPages ? 2 : 1;
 }
@@ -1243,13 +1246,25 @@ class _BookPagedViewState extends State<BookPagedView>
     final viewportHeight = constraints.maxHeight.isFinite
         ? constraints.maxHeight
         : 600.0;
-    final columnGap = tokens.spacingXl;
+    final textDirection = Directionality.of(context);
+    final split = QuarkDisplayFeatures.of(
+      context,
+    ).splitFor(direction: textDirection, minSeamWidth: tokens.spacingXl);
+    final columnGap = split?.seamWidth ?? tokens.spacingXl;
     final style = widget.style;
-    final halfWidth = (viewportWidth - columnGap) / 2;
+    final startColumnWidth = split?.paneWidth;
+    final endColumnWidth = startColumnWidth == null
+        ? null
+        : math.max(0.0, viewportWidth - startColumnWidth - columnGap);
+    final halfWidth = startColumnWidth != null && endColumnWidth != null
+        ? math.min(startColumnWidth, endColumnWidth)
+        : (viewportWidth - columnGap) / 2;
     final twoPages =
-        viewportWidth >= QuarkBookView.twoPageBreakpoint &&
+        (split != null || viewportWidth >= QuarkBookView.twoPageBreakpoint) &&
         halfWidth - style.sideMargin * 2 >= _minTwoPageColumnWidth;
-    final slotWidth = twoPages ? halfWidth : viewportWidth;
+    final slotWidth = twoPages
+        ? halfWidth
+        : (startColumnWidth ?? viewportWidth);
     final textScaler = MediaQuery.textScalerOf(context);
     final maxLineWidth = QuarkBookView.maxLineWidthFor(style, textScaler);
     final contentWidth = math.min(
@@ -1269,9 +1284,10 @@ class _BookPagedViewState extends State<BookPagedView>
       verticalPadding: verticalPadding,
       pageHeight: pageHeight,
       textScale: textScale,
-      textDirection: Directionality.of(context),
+      textDirection: textDirection,
       tokens: tokens,
       textTheme: textTheme,
+      startColumnWidth: startColumnWidth,
     );
   }
 
@@ -1343,35 +1359,44 @@ class _BookPagedViewState extends State<BookPagedView>
     );
 
     if (!twoPages) {
-      return SizedBox.expand(
-        child: column(
-          leftPage,
-          const ValueKey('book_page_0'),
-          nextPageStart: leftNextStart,
-          ribbonKey: registerSelection
-              ? const ValueKey('book_bookmark_ribbon')
-              : null,
-          columnFooter: activeFooter,
-          sliceKey: firstSliceKey,
-        ),
+      final singleColumn = column(
+        leftPage,
+        const ValueKey('book_page_0'),
+        nextPageStart: leftNextStart,
+        ribbonKey: registerSelection
+            ? const ValueKey('book_bookmark_ribbon')
+            : null,
+        columnFooter: activeFooter,
+        sliceKey: firstSliceKey,
       );
+      if (metrics.startColumnWidth case final startWidth?) {
+        return SizedBox.expand(
+          child: Align(
+            alignment: AlignmentDirectional.topStart,
+            child: SizedBox(width: startWidth, child: singleColumn),
+          ),
+        );
+      }
+      return SizedBox.expand(child: singleColumn);
     }
 
+    final firstColumn = column(
+      leftPage,
+      const ValueKey('book_page_0'),
+      nextPageStart: leftNextStart,
+      ribbonKey: registerSelection
+          ? const ValueKey('book_bookmark_ribbon')
+          : null,
+      sliceKey: firstSliceKey,
+    );
     return SizedBox.expand(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: column(
-              leftPage,
-              const ValueKey('book_page_0'),
-              nextPageStart: leftNextStart,
-              ribbonKey: registerSelection
-                  ? const ValueKey('book_bookmark_ribbon')
-                  : null,
-              sliceKey: firstSliceKey,
-            ),
-          ),
+          if (metrics.startColumnWidth case final startWidth?)
+            SizedBox(width: startWidth, child: firstColumn)
+          else
+            Expanded(child: firstColumn),
           SizedBox(
             width: metrics.columnGap,
             child: Padding(
@@ -1720,8 +1745,13 @@ class _BookPagedViewState extends State<BookPagedView>
                   rulerLines.add(line.shift(metrics.verticalPadding));
                 }
               } else {
-                final leftWidth =
-                    (metrics.viewportWidth - metrics.columnGap) / 2;
+                final leftWidth = metrics.startColumnWidth == null
+                    ? (metrics.viewportWidth - metrics.columnGap) / 2
+                    : metrics.textDirection == TextDirection.ltr
+                    ? metrics.startColumnWidth!
+                    : metrics.viewportWidth -
+                          metrics.startColumnWidth! -
+                          metrics.columnGap;
                 final rightStart = leftWidth + metrics.columnGap;
                 for (final line in leftPage.lines) {
                   rulerLines.add(

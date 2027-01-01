@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'quark_display_features.dart';
+
 /// The body of a photo or video editor: the picture on top, the tool's
 /// controls under it, and the row that finishes the edit along the bottom.
 ///
@@ -67,24 +69,66 @@ class QuarkMediaEditLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
-      builder: (context, constraints) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ?header,
-          Expanded(child: canvas),
-          ?toolBar,
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: constraints.maxHeight * maxControlsShare,
+      builder: (context, constraints) {
+        final tabletop = QuarkDisplayFeatures.of(context).tabletopSplitFor(
+          bodyHeight: constraints.maxHeight,
+          bottomInset: MediaQuery.viewInsetsOf(context).bottom,
+        );
+        if (tabletop != null &&
+            tabletop.topHeight > 0 &&
+            tabletop.bottomHeight > 0) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: tabletop.topHeight,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?header,
+                    Expanded(child: canvas),
+                  ],
+                ),
+              ),
+              SizedBox(height: tabletop.seamHeight),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ?toolBar,
+                    Flexible(
+                      child: SingleChildScrollView(
+                        key: const ValueKey('media_edit_layout_controls'),
+                        child: controls,
+                      ),
+                    ),
+                    finishBar,
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ?header,
+            Expanded(child: canvas),
+            ?toolBar,
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: constraints.maxHeight * maxControlsShare,
+              ),
+              child: SingleChildScrollView(
+                key: const ValueKey('media_edit_layout_controls'),
+                child: controls,
+              ),
             ),
-            child: SingleChildScrollView(
-              key: const ValueKey('media_edit_layout_controls'),
-              child: controls,
-            ),
-          ),
-          finishBar,
-        ],
-      ),
+            finishBar,
+          ],
+        );
+      },
     );
   }
 }

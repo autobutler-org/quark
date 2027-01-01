@@ -1278,7 +1278,8 @@ class _ImageViewerPageState extends State<ImageViewerPage>
   }
 
   bool get _isDesktop =>
-      MediaQuery.sizeOf(context).width >= QuarkAppBar.compactBreakpoint;
+      MediaQuery.sizeOf(context).width >= QuarkAppBar.compactBreakpoint &&
+      QuarkDisplayFeatures.horizontalHingeOf(context) == null;
 
   bool get _isCurrentHeic => heicImageExtensions.contains(
     fileExtension(_currentRelPath ?? _currentName),
@@ -2273,6 +2274,23 @@ class _ImageViewerPageState extends State<ImageViewerPage>
 
     // A phone turned wide has no way to bring the bars back, so it shows them.
     final barsHidden = _barsHidden && !isDesktop;
+    final hasHorizontalHinge =
+        QuarkDisplayFeatures.horizontalHingeOf(context) != null;
+    final actionBar = isDesktop
+        ? null
+        : ViewerChrome(
+            hidden: barsHidden,
+            pull: _pull,
+            child: PhotoViewerActionBar(
+              isFavorite: _isFavorite,
+              infoOpen: _infoOpen,
+              onShare: _isQuarkPhoto ? _share : null,
+              onFavorite: _isQuarkPhoto ? _toggleFavorite : null,
+              onEdit: canEdit ? _edit : null,
+              onInfo: _toggleInfo,
+              onDelete: _isQuarkPhoto ? _confirmDelete : null,
+            ),
+          );
 
     // `canPop: false` reports `RoutePopDisposition.doNotPop`, which is what
     // turns off the iOS left-edge back-swipe on this route. Without it that
@@ -2326,25 +2344,14 @@ class _ImageViewerPageState extends State<ImageViewerPage>
                   moreMenu: moreMenu,
                 ),
               ),
-              bottomNavigationBar: isDesktop
+              bottomNavigationBar: isDesktop || hasHorizontalHinge
                   ? null
-                  : ViewerChrome(
-                      hidden: barsHidden,
-                      pull: _pull,
-                      child: PhotoViewerActionBar(
-                        isFavorite: _isFavorite,
-                        infoOpen: _infoOpen,
-                        onShare: _isQuarkPhoto ? _share : null,
-                        onFavorite: _isQuarkPhoto ? _toggleFavorite : null,
-                        onEdit: canEdit ? _edit : null,
-                        onInfo: _toggleInfo,
-                        onDelete: _isQuarkPhoto ? _confirmDelete : null,
-                      ),
-                    ),
+                  : actionBar,
               body: isDesktop
                   ? desktopBody
                   : MobileBody(
                       photoArea: clickablePhoto,
+                      bottomBar: hasHorizontalHinge ? actionBar : null,
                       sidebarOpen: _infoOpen,
                       onDismissInfo: _closeInfo,
                       drawerController: _drawerController,

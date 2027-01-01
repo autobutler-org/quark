@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/quark_tokens.dart';
 import '../../theme/reduce_motion.dart';
 import '../quark_app_bar.dart';
+import '../quark_display_features.dart';
 import '../quark_sheet.dart';
 
 /// The live-adapting frame behind `showQuarkSheet(sidePanelOnWide: true)`.
@@ -75,8 +76,11 @@ class _QuarkAdaptiveSheetState extends State<QuarkAdaptiveSheet>
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final features = QuarkDisplayFeatures.of(context);
+    final direction = Directionality.of(context);
     final wide =
-        MediaQuery.sizeOf(context).width >= QuarkAppBar.compactBreakpoint;
+        MediaQuery.sizeOf(context).width >= QuarkAppBar.compactBreakpoint &&
+        !features.hasHorizontalHinge;
     final reduceMotion = reduceMotionOf(context);
     final sheet = QuarkSheet(
       key: _sheetKey,
@@ -92,35 +96,42 @@ class _QuarkAdaptiveSheetState extends State<QuarkAdaptiveSheet>
       final panel = Material(
         key: const ValueKey('quark_sheet_side_panel'),
         color: tokens.card,
-        child: SizedBox(
-          width: QuarkSheet.sidePanelWidth,
-          height: double.infinity,
-          child: SafeArea(
-            left: false,
-            right: false,
-            child: Align(alignment: Alignment.topCenter, child: sheet),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: QuarkSheet.sidePanelWidth,
+          ),
+          child: SizedBox(
+            width: double.infinity,
+            height: double.infinity,
+            child: SafeArea(
+              left: false,
+              right: false,
+              child: Align(alignment: Alignment.topCenter, child: sheet),
+            ),
           ),
         ),
       );
-      return Align(
-        alignment: AlignmentDirectional.centerEnd,
-        child: reduceMotion
-            ? FadeTransition(opacity: widget.animation, child: panel)
-            : SlideTransition(
-                position:
-                    Tween<Offset>(
-                          begin: Offset(
-                            Directionality.of(context) == TextDirection.rtl
-                                ? -1
-                                : 1,
-                            0,
-                          ),
-                          end: Offset.zero,
-                        )
-                        .chain(CurveTween(curve: Curves.easeOutCubic))
-                        .animate(widget.animation),
-                child: panel,
-              ),
+      return features.avoidSubScreen(
+        context,
+        anchorPoint: features.sidePanelAnchor(direction),
+        child: Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: reduceMotion
+              ? FadeTransition(opacity: widget.animation, child: panel)
+              : SlideTransition(
+                  position:
+                      Tween<Offset>(
+                            begin: Offset(
+                              direction == TextDirection.rtl ? -1 : 1,
+                              0,
+                            ),
+                            end: Offset.zero,
+                          )
+                          .chain(CurveTween(curve: Curves.easeOutCubic))
+                          .animate(widget.animation),
+                  child: panel,
+                ),
+        ),
       );
     }
 
@@ -153,13 +164,17 @@ class _QuarkAdaptiveSheetState extends State<QuarkAdaptiveSheet>
         : Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
               .chain(CurveTween(curve: Curves.easeOutCubic))
               .animate(widget.animation);
-    return SafeArea(
-      bottom: false,
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: reduceMotion
-            ? FadeTransition(opacity: widget.animation, child: bottomSheet)
-            : SlideTransition(position: position, child: bottomSheet),
+    return features.avoidSubScreen(
+      context,
+      anchorPoint: features.bottomSheetAnchor(direction),
+      child: SafeArea(
+        bottom: false,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: reduceMotion
+              ? FadeTransition(opacity: widget.animation, child: bottomSheet)
+              : SlideTransition(position: position, child: bottomSheet),
+        ),
       ),
     );
   }

@@ -75,6 +75,7 @@ class QuarkResizablePane extends StatelessWidget {
     this.minWidth = defaultMinWidth,
     this.maxWidth = defaultMaxWidth,
     this.maxFraction = defaultMaxFraction,
+    this.seamWidth = handleWidth,
     this.onWidthChanged,
     this.onCollapsedChanged,
     super.key,
@@ -149,6 +150,10 @@ class QuarkResizablePane extends StatelessWidget {
   /// The share of the window the pane may take.
   final double maxFraction;
 
+  /// The width of the divider slot between an open pane and its neighbor,
+  /// raised beyond [handleWidth] when aligning to a wider physical hinge.
+  final double seamWidth;
+
   /// Fires with the new, clamped width while the handle is dragged or moved
   /// with the keyboard, and with [defaultWidth] on a double tap. Null makes
   /// the pane a fixed width.
@@ -222,10 +227,19 @@ class QuarkResizablePane extends StatelessWidget {
           : () => onCollapsedChanged(!isCollapsed),
       onReset: onWidthChanged == null ? null : _reset,
     );
+    final activeSeamWidth = isCollapsed
+        ? handleWidth
+        : math.max(handleWidth, seamWidth);
+    final seam = activeSeamWidth <= handleWidth
+        ? handle
+        : SizedBox(
+            width: activeSeamWidth,
+            child: Center(child: handle),
+          );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      children: edge == QuarkPaneEdge.start ? [pane, handle] : [handle, pane],
+      children: edge == QuarkPaneEdge.start ? [pane, seam] : [seam, pane],
     );
   }
 }

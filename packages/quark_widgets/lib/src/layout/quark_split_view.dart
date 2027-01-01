@@ -3,6 +3,7 @@ import 'package:quark_icons/quark_icons.dart';
 
 import '../core/drag_edge_scroll.dart';
 import '../theme/quark_tokens.dart';
+import 'quark_display_features.dart';
 import 'quark_resizable_pane.dart';
 import 'quark_split_view/split_view_peek.dart';
 
@@ -112,6 +113,14 @@ class QuarkSplitView extends StatelessWidget {
   }) {
     final width = MediaQuery.sizeOf(context).width;
     if (isCollapsed(context)) return width;
+    if (!isSidebarCollapsed) {
+      final split = QuarkDisplayFeatures.of(context).splitFor(
+        direction: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      );
+      if (split != null) {
+        return split.contentSubScreen.width.clamp(1.0, double.infinity);
+      }
+    }
     final pane = isSidebarCollapsed
         ? 0
         : QuarkResizablePane.widthIn(context, width: sidebarWidth);
@@ -212,26 +221,55 @@ class QuarkSplitView extends StatelessWidget {
           );
 
     if (wide) {
+      final split = isSidebarCollapsed
+          ? null
+          : QuarkDisplayFeatures.of(
+              context,
+            ).splitFor(direction: Directionality.of(context));
+      final sidebarSubtree = KeyedSubtree(
+        key: const ValueKey('split_view_sidebar'),
+        child: sidebar,
+      );
+      final contentSubtree = content([?toggle, ...slivers]);
       return SplitViewPeek(
         isPeeking: isSidebarPeeking && !showing,
-        width: sidebarWidth,
+        width: split?.paneWidth ?? sidebarWidth,
         sidebar: sidebar,
         child: Row(
           children: [
             QuarkResizablePane(
               id: 'split_view',
               semanticLabel: 'Resize sidebar',
-              width: sidebarWidth,
+              width: split?.paneWidth ?? sidebarWidth,
               defaultWidth: defaultSidebarWidth,
+              minWidth: split == null ? QuarkResizablePane.defaultMinWidth : 0,
+              maxWidth: split == null
+                  ? QuarkResizablePane.defaultMaxWidth
+                  : double.infinity,
+              maxFraction: split == null
+                  ? QuarkResizablePane.defaultMaxFraction
+                  : 1,
+              seamWidth: split?.seamWidth ?? QuarkResizablePane.handleWidth,
               isCollapsed: isSidebarCollapsed,
               onWidthChanged: onSidebarWidthChanged,
               onCollapsedChanged: onSidebarCollapsedChanged,
-              child: KeyedSubtree(
-                key: const ValueKey('split_view_sidebar'),
-                child: sidebar,
-              ),
+              child: split == null
+                  ? sidebarSubtree
+                  : QuarkDisplayFeatures.scopeToSubScreen(
+                      context,
+                      split.paneSubScreen,
+                      child: sidebarSubtree,
+                    ),
             ),
-            Expanded(child: content([?toggle, ...slivers])),
+            Expanded(
+              child: split == null
+                  ? contentSubtree
+                  : QuarkDisplayFeatures.scopeToSubScreen(
+                      context,
+                      split.contentSubScreen,
+                      child: contentSubtree,
+                    ),
+            ),
           ],
         ),
       );

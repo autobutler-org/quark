@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/feeds_controller.dart';
 import 'package:quark_widgets/quark_widgets.dart';
@@ -65,6 +67,154 @@ class FeedsLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!QuarkSplitView.isCollapsed(context)) {
+      final split = QuarkDisplayFeatures.of(
+        context,
+      ).splitFor(direction: Directionality.of(context));
+      if (split != null) {
+        const handle = QuarkResizablePane.handleWidth;
+        if (isSidebarCollapsed) {
+          final entriesSpan = math.max(0.0, split.paneWidth - handle);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              QuarkResizablePane(
+                id: 'feeds_library',
+                semanticLabel: 'Resize feed library',
+                width: libraryWidth,
+                defaultWidth: 256,
+                minWidth: 200,
+                maxWidth: 360,
+                maxFraction: 0.28,
+                isCollapsed: true,
+                onWidthChanged: onLibraryWidthChanged,
+                onCollapsedChanged: onSidebarCollapsedChanged,
+                child: library,
+              ),
+              QuarkResizablePane(
+                id: 'feeds_entries',
+                semanticLabel: 'Resize article list',
+                width: entriesSpan,
+                defaultWidth: 340,
+                minWidth: 0,
+                maxWidth: double.infinity,
+                maxFraction: 1,
+                seamWidth: split.seamWidth,
+                onWidthChanged: onEntriesWidthChanged,
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  split.paneSubScreen,
+                  child: entries,
+                ),
+              ),
+              Expanded(
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  split.contentSubScreen,
+                  child: article,
+                ),
+              ),
+            ],
+          );
+        }
+        if (split.paneWidth >= 380) {
+          final available = math.max(0.0, split.paneWidth - handle);
+          final prefTotal = math.max(1.0, libraryWidth + entriesWidth);
+          final resolvedLibrary = (available * (libraryWidth / prefTotal))
+              .roundToDouble()
+              .clamp(160.0, math.max(160.0, available - 200.0))
+              .toDouble();
+          final resolvedEntries = math.max(0.0, available - resolvedLibrary);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              QuarkResizablePane(
+                id: 'feeds_library',
+                semanticLabel: 'Resize feed library',
+                width: resolvedLibrary,
+                defaultWidth: 256,
+                minWidth: 0,
+                maxWidth: double.infinity,
+                maxFraction: 1,
+                onWidthChanged: onLibraryWidthChanged,
+                onCollapsedChanged: onSidebarCollapsedChanged,
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  split.paneSubScreen,
+                  child: library,
+                ),
+              ),
+              QuarkResizablePane(
+                id: 'feeds_entries',
+                semanticLabel: 'Resize article list',
+                width: resolvedEntries,
+                defaultWidth: 340,
+                minWidth: 0,
+                maxWidth: double.infinity,
+                maxFraction: 1,
+                seamWidth: split.seamWidth,
+                onWidthChanged: onEntriesWidthChanged,
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  split.paneSubScreen,
+                  child: entries,
+                ),
+              ),
+              Expanded(
+                child: QuarkDisplayFeatures.scopeToSubScreen(
+                  context,
+                  split.contentSubScreen,
+                  child: article,
+                ),
+              ),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            QuarkResizablePane(
+              id: 'feeds_library',
+              semanticLabel: 'Resize feed library',
+              width: split.paneWidth,
+              defaultWidth: 256,
+              minWidth: 0,
+              maxWidth: double.infinity,
+              maxFraction: 1,
+              seamWidth: split.seamWidth,
+              onWidthChanged: onLibraryWidthChanged,
+              onCollapsedChanged: onSidebarCollapsedChanged,
+              child: QuarkDisplayFeatures.scopeToSubScreen(
+                context,
+                split.paneSubScreen,
+                child: library,
+              ),
+            ),
+            Expanded(
+              child: QuarkDisplayFeatures.scopeToSubScreen(
+                context,
+                split.contentSubScreen,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    QuarkResizablePane(
+                      id: 'feeds_entries',
+                      semanticLabel: 'Resize article list',
+                      width: entriesWidth,
+                      defaultWidth: 340,
+                      minWidth: 220,
+                      maxWidth: 460,
+                      maxFraction: 0.45,
+                      onWidthChanged: onEntriesWidthChanged,
+                      child: entries,
+                    ),
+                    Expanded(child: article),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      }
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
