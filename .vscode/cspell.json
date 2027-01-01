@@ -1378,7 +1378,10 @@
     "SAVPF",
     "sendonly",
     "ssrc",
-    "uncrypted"
+    "uncrypted",
+    "libpairipcore",
+    "licensecheck",
+    "pairip"
   ],
   "flagWords": []
 }
