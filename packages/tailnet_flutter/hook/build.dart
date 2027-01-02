@@ -77,7 +77,11 @@ Future<void> _buildGo(HookInput input, CodeConfig code, Uri out) async {
   final root = _rootPath(input);
   if (code.targetOS != OS.iOS) {
     final environment = switch (code.targetOS) {
-      OS.android => _androidCgoEnv(code),
+      OS.android => androidCgoEnv(
+        architecture: code.targetArchitecture,
+        targetNdkApi: code.android.targetNdkApi,
+        compiler: code.cCompiler?.compiler.toFilePath(),
+      ),
       OS.macOS => await _macCgoEnv(code),
       OS.windows => windowsCgoEnv(
         architecture: code.targetArchitecture,
@@ -153,23 +157,31 @@ String _requireGo() {
   );
 }
 
-Map<String, String> _androidCgoEnv(CodeConfig code) {
-  final compiler = _compiler(
-    code,
-    'The Android NDK clang was not provided. Install the NDK; Flutter does '
-    'that with the Android SDK.',
-  );
-  final api = code.android.targetNdkApi;
-  final triple = _androidTriple(code.targetArchitecture);
-  final target = '--target=$triple$api';
+/// The environment that builds the Android library with [compiler], an Android
+/// NDK clang. Explicit 16 KB ELF page alignment is required on 64-bit Android
+/// targets even when an older NDK (such as NDK r27 via `ANDROID_NDK_HOME`) is
+/// selected before Gradle runs.
+Map<String, String> androidCgoEnv({
+  required Architecture architecture,
+  required int targetNdkApi,
+  required String? compiler,
+}) {
+  if (compiler == null || compiler.isEmpty) {
+    throw StateError(
+      'The Android NDK clang was not provided. Install the NDK; Flutter does '
+      'that with the Android SDK.',
+    );
+  }
+  final triple = _androidTriple(architecture);
+  final target = '--target=$triple$targetNdkApi';
   return {
     'CGO_ENABLED': '1',
     'GOOS': 'android',
-    'GOARCH': _goArch(code.targetArchitecture),
-    if (code.targetArchitecture == Architecture.arm) 'GOARM': '7',
+    'GOARCH': _goArch(architecture),
+    if (architecture == Architecture.arm) 'GOARM': '7',
     'CC': compiler,
     'CGO_CFLAGS': '$target -fPIC -O2',
-    'CGO_LDFLAGS': target,
+    'CGO_LDFLAGS': '$target -Wl,-z,max-page-size=16384',
   };
 }
 
@@ -250,12 +262,6 @@ Map<String, String> windowsCgoEnv({
     'CGO_CFLAGS': '-O2',
     'CGO_LDFLAGS': '-static',
   };
-}
-
-String _compiler(CodeConfig code, String missing) {
-  final compiler = code.cCompiler?.compiler.toFilePath();
-  if (compiler == null || compiler.isEmpty) throw StateError(missing);
-  return compiler;
 }
 
 Future<String> _xcrun(List<String> args) async {

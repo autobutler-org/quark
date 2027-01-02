@@ -1,4 +1,4 @@
-// cspell:words CFLAGS mingw
+// cspell:words aarch64 androideabi CFLAGS GOARM mingw ndk
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../hook/build.dart';
 
-/// The parts of the build hook that differ on a Windows build machine (#5670, #5677).
+/// The parts of the build hook that configure Android and Windows builds (#5670, #5677).
 void main() {
   late Directory root;
 
@@ -76,5 +76,72 @@ void main() {
       () => windowsCgoEnv(architecture: Architecture.arm64, compiler: 'gcc'),
       throwsUnsupportedError,
     );
+  });
+
+  test('links Android libraries with 16 KB ELF page alignment', () {
+    expect(
+      androidCgoEnv(
+        architecture: Architecture.arm64,
+        targetNdkApi: 24,
+        compiler: '/sdk/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang',
+      ),
+      {
+        'CGO_ENABLED': '1',
+        'GOOS': 'android',
+        'GOARCH': 'arm64',
+        'CC': '/sdk/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang',
+        'CGO_CFLAGS': '--target=aarch64-linux-android24 -fPIC -O2',
+        'CGO_LDFLAGS':
+            '--target=aarch64-linux-android24 -Wl,-z,max-page-size=16384',
+      },
+    );
+    expect(
+      androidCgoEnv(
+        architecture: Architecture.x64,
+        targetNdkApi: 24,
+        compiler: '/sdk/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang',
+      ),
+      {
+        'CGO_ENABLED': '1',
+        'GOOS': 'android',
+        'GOARCH': 'amd64',
+        'CC': '/sdk/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang',
+        'CGO_CFLAGS': '--target=x86_64-linux-android24 -fPIC -O2',
+        'CGO_LDFLAGS':
+            '--target=x86_64-linux-android24 -Wl,-z,max-page-size=16384',
+      },
+    );
+    expect(
+      androidCgoEnv(
+        architecture: Architecture.arm,
+        targetNdkApi: 24,
+        compiler: '/sdk/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang',
+      ),
+      {
+        'CGO_ENABLED': '1',
+        'GOOS': 'android',
+        'GOARCH': 'arm',
+        'GOARM': '7',
+        'CC': '/sdk/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang',
+        'CGO_CFLAGS': '--target=armv7a-linux-androideabi24 -fPIC -O2',
+        'CGO_LDFLAGS':
+            '--target=armv7a-linux-androideabi24 -Wl,-z,max-page-size=16384',
+      },
+    );
+  });
+
+  test('says what to install when the Android NDK clang is missing', () {
+    for (final compiler in [null, '']) {
+      expect(
+        () => androidCgoEnv(
+          architecture: Architecture.arm64,
+          targetNdkApi: 24,
+          compiler: compiler,
+        ),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'fix', contains('NDK')),
+        ),
+      );
+    }
   });
 }

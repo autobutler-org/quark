@@ -414,10 +414,12 @@ FLUTTER_BUILD_MODE ?= debug
 .PHONY: build/frontend/android
 build/frontend/android: generate/frontend/sbom ## Build Android app
 	flutter build apk --$(FLUTTER_BUILD_MODE) $(if $(BUILD_NAME),--build-name=$(BUILD_NAME),)
+	./scripts/check-android-page-size.bash "build/app/outputs/flutter-apk/app-$(FLUTTER_BUILD_MODE).apk"
 
 .PHONY: build/frontend/android/probe
 build/frontend/android/probe: generate/frontend/sbom ## Build Android debug APK with Flutter ProbeAgent enabled
 	flutter build apk --debug $(FLUTTER_RUN_DEFINES) --dart-define=PROBE_AGENT=true
+	./scripts/check-android-page-size.bash build/app/outputs/flutter-apk/app-debug.apk
 
 # The architecture a native `flutter build linux` produces here, empty on anything but Linux.
 # Defined above build/frontend/linux, whose ifneq reads it while the Makefile is parsed.
@@ -1010,6 +1012,7 @@ check/frontend/android/aab: ## Verify an AAB is a real release build (ANDROID_AA
 		echo "  'make build/frontend/android/aab'."
 		exit 1
 	fi
+	./scripts/check-android-page-size.bash "$$aab"
 	echo "OK: $$aab is a release build."
 
 # Only `flutter build appbundle` needs this: it inspects the finished bundle for debug
@@ -1142,6 +1145,7 @@ check/frontend/android/apk: ## Verify an APK is a real release build (ANDROID_AP
 		echo "  'make build/frontend/android/apk'."
 		exit 1
 	fi
+	./scripts/check-android-page-size.bash "$$apk"
 	echo "OK: $$apk is a release build."
 
 .PHONY: publish/frontend/android

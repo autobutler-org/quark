@@ -23,8 +23,11 @@ usage() {
 Usage: scripts/ci-android-ndk.bash [<sdk-root> <sdkmanager> <ndk-version>]
 
 Installs Flutter's NDK into the Android SDK, dropping a corrupt sdkmanager
-archive between tries. With no arguments, finds the SDK and the version
-Flutter pins. Exits 0 when the NDK is already installed.
+archive between tries, and exports ANDROID_NDK_HOME (and its aliases) via
+GITHUB_ENV when running in GitHub Actions so Dart build hooks compile with
+Flutter's pinned NDK instead of a runner's preinstalled one. With no
+arguments, finds the SDK and the version Flutter pins. Exits 0 when the NDK is
+already installed.
 USAGE
 }
 
@@ -37,9 +40,23 @@ if [[ "$#" -ne 0 && "$#" -ne 3 ]]; then
     exit 2
 fi
 
+export_ndk_env() {
+    local ndk_dir="$1"
+    if [[ -n "${GITHUB_ENV:-}" ]]; then
+        {
+            echo "ANDROID_NDK=${ndk_dir}"
+            echo "ANDROID_NDK_HOME=${ndk_dir}"
+            echo "ANDROID_NDK_PATH=${ndk_dir}"
+            echo "ANDROID_NDK_ROOT=${ndk_dir}"
+            echo "ANDROID_NDK_LATEST_HOME=${ndk_dir}"
+        } >> "${GITHUB_ENV}"
+    fi
+}
+
 install_ndk() {
     local sdk_root="$1" sdkmanager="$2" version="$3"
-    local marker="${sdk_root}/ndk/${version}/source.properties"
+    local ndk_dir="${sdk_root}/ndk/${version}"
+    local marker="${ndk_dir}/source.properties"
 
     if [[ -z "${sdk_root}" || "${sdk_root}" == "/" || ! -d "${sdk_root}" ]]; then
         echo "ci-android-ndk: SDK root is not a directory: ${sdk_root}" >&2
@@ -55,6 +72,7 @@ install_ndk() {
         exit 1
     fi
     if [[ -f "${marker}" ]]; then
+        export_ndk_env "${ndk_dir}"
         exit 0
     fi
 
@@ -64,7 +82,7 @@ install_ndk() {
             "${sdk_root}/downloadIntermediates" \
             "${sdk_root}/.temp" \
             "${sdk_root}/temp" \
-            "${sdk_root}/ndk/${version}"
+            "${ndk_dir}"
     }
 
     local attempt=1
@@ -78,6 +96,7 @@ install_ndk() {
                 "${sdk_root}/downloadIntermediates" \
                 "${sdk_root}/.temp" \
                 "${sdk_root}/temp"
+            export_ndk_env "${ndk_dir}"
             exit 0
         fi
         echo "ci-android-ndk: installing NDK ${version} failed (attempt ${attempt})" >&2
