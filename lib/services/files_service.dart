@@ -1393,6 +1393,10 @@ class FilesService with AuthenticatedService {
   /// PDF shows every character (#5886). Every other format is built from the
   /// file as last saved, so a caller with unsaved edits saves them first.
   ///
+  /// A CSV holds one tab of a spreadsheet: the one at position [tab], or the
+  /// first without one (#6095).
+  ///
+  /// api: GET /api/v1/files/export/csv
   /// api: GET /api/v1/files/export/docx
   /// api: GET /api/v1/files/export/html
   /// api: GET /api/v1/files/export/md
@@ -1405,6 +1409,7 @@ class FilesService with AuthenticatedService {
     required String fileName,
     CopyFormat? format,
     Document? document,
+    int? tab,
     void Function(bool showsAll)? onPdfChecked,
   }) async {
     if (format == null || format == CopyFormat.quark) {
@@ -1425,6 +1430,7 @@ class FilesService with AuthenticatedService {
       serial: serial,
       fileName: fileName,
       endpoint: _exportEndpoint(format),
+      query: {if (format == CopyFormat.csv && tab != null) 'tab': '$tab'},
     );
     return savedAt == null ? null : (savedAt: savedAt, locationKept: false);
   }
@@ -1463,9 +1469,9 @@ class FilesService with AuthenticatedService {
     return (pdf: pdf, showsAll: showsAll);
   }
 
-  /// Saves what [endpoint] exports the file at [filePath] as, under
-  /// [fileName]: through the browser's download on the web, the platform's
-  /// save dialog everywhere else.
+  /// Saves what [endpoint] exports the file at [filePath] as, with [query]
+  /// beside its path, under [fileName]: through the browser's download on the
+  /// web, the platform's save dialog everywhere else.
   ///
   /// api: none
   static Future<String?> _saveExport(
@@ -1473,8 +1479,14 @@ class FilesService with AuthenticatedService {
     String? serial,
     required String fileName,
     required String endpoint,
+    Map<String, String> query = const {},
   }) async {
-    final uri = _buildDownloadUri(filePath, serial: serial, endpoint: endpoint);
+    final uri = _buildDownloadUri(
+      filePath,
+      serial: serial,
+      endpoint: endpoint,
+      query: query,
+    );
     if (kIsWeb) {
       // A download-token link only reaches the download routes, so the export
       // comes through here and the browser holds it whole: a workbook is no

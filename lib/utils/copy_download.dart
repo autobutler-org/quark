@@ -28,6 +28,11 @@ const _messageDuration = Duration(seconds: 8);
 /// editor to store what is on screen; the save stops when it returns false,
 /// having said why itself.
 ///
+/// A CSV holds one tab of a spreadsheet (#6095). [openTab] returns the tab
+/// the editor shows when the save starts, and the message names it when the
+/// workbook has more than one. Without [openTab], as from Files, the CSV holds
+/// the first tab.
+///
 /// [path] has to name a file [CopyFormat.forDownload] has formats for.
 Future<void> downloadCopy(
   BuildContext context, {
@@ -35,6 +40,7 @@ Future<void> downloadCopy(
   required String? serial,
   Document? Function()? document,
   Future<bool> Function()? beforeSaving,
+  OpenTab Function()? openTab,
 }) async {
   final messenger = ScaffoldMessenger.of(context);
   final navigator = Navigator.of(context);
@@ -53,6 +59,7 @@ Future<void> downloadCopy(
     try {
       final inMemory = format == CopyFormat.pdf ? document?.call() : null;
       if (inMemory == null && !(await beforeSaving?.call() ?? true)) return;
+      final tab = format == CopyFormat.csv ? openTab?.call() : null;
       var showsAll = true;
       final saved = await saveDownloadedCopy(
         path,
@@ -60,12 +67,17 @@ Future<void> downloadCopy(
         fileName: format.nameFor(name),
         format: format,
         document: inMemory,
+        tab: tab?.index,
         onPdfChecked: (all) => showsAll = all,
       );
       if (saved == null) return;
-      message = showsAll
-          ? format.savedMessage
-          : '${format.savedMessage}, but some characters won’t show in it';
+      message = switch (tab) {
+        (:final name, :final count, index: _) when count > 1 =>
+          'Saved the $name tab as ${format.label}',
+        _ when !showsAll =>
+          '${format.savedMessage}, but some characters won’t show in it',
+        _ => format.savedMessage,
+      };
     } catch (e) {
       message = Errors.saveCopy(
         e,
@@ -138,6 +150,10 @@ String downloadLabelFor(String name) {
 /// What the row under Download says, which opens every format (#6095).
 const otherFormatsLabel = 'Other formats…';
 
+/// The tab a spreadsheet editor shows: its position, its name, and how many
+/// tabs the workbook has.
+typedef OpenTab = ({int index, String name, int count});
+
 /// What [downloadCopy] saves with. A test, which has no save dialog, swaps it.
 @visibleForTesting
 Future<SavedDownload?> Function(
@@ -146,6 +162,7 @@ Future<SavedDownload?> Function(
   required String fileName,
   CopyFormat? format,
   Document? document,
+  int? tab,
   void Function(bool showsAll)? onPdfChecked,
 })
 saveDownloadedCopy = FilesService.saveCopy;

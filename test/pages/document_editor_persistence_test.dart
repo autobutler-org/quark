@@ -192,6 +192,7 @@ void main() {
               required fileName,
               format,
               document,
+              tab,
               onPdfChecked,
             }) async {
               downloads.add('$path > $fileName: ${files[path]}');

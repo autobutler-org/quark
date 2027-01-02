@@ -310,6 +310,19 @@ var routeOps = map[string]serverutil.OperationSpec{
 		Response:     createDownloadTokenResponse{},
 		Errors:       []int{401, 404, 500},
 	},
+	"GET /files/export/csv": {
+		Summary:     "Download one tab of a Quark spreadsheet as CSV",
+		Description: "Streams one tab of a .qsheet back as a UTF-8 .csv attachment, with a byte-order mark so Excel reads it as UTF-8 (#6095). Each cell is written as it shows: text as typed, and a formula as the result the editor saved beside it, or its error code, never the formula; a formula with no saved result is left empty. Formatting and the other tabs are left out, and empty rows and columns past the last that shows anything are trimmed. Only reads: nothing is written beside the sheet. Needs read access on the .qsheet.",
+		Tags:        []string{"files"},
+		Params: []serverutil.ParamSpec{
+			{Name: "filePath", In: "query", Required: true, Description: "Path to the .qsheet file to export"},
+			{Name: "serial", In: "query", Description: "Device serial number"},
+			{Name: "tab", In: "query", Type: "integer", Description: "Position of the tab to export, 0 for the first (the default). A tab the sheet does not have is 404"},
+		},
+		ResponseDesc: "The tab",
+		ResponseType: "text/csv",
+		Errors:       []int{400, 404, 500},
+	},
 	"GET /files/export/docx": {
 		Summary:     "Download a Quark document as a Word document",
 		Description: "Streams a .qdoc back as a .docx attachment (#5874). Headings, bold, italic, underline, strikethrough, inline code, superscript and subscript, text size, text and highlight colors, links, alignment, indents, line spacing, right-to-left lines, quotes, code blocks, and bulleted, numbered and checked lists with their nesting carry across. Pictures, other embedded objects and font choices are left out. Only reads: nothing is written beside the document. Needs read access on the .qdoc.",
@@ -612,6 +625,7 @@ func (r *router) Routes() []*serverutil.Route {
 		serverutil.ApiRoute("GET", "/files/export/md", r.exportMarkdown, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/export/html", r.exportHTML, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/export/xlsx", r.exportXlsx, serverutil.WithQueryToken()),
+		serverutil.ApiRoute("GET", "/files/export/csv", r.exportCSV, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/extract", r.extractFile, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("POST", "/files/known-hashes", r.knownFiles, serverutil.WithQueryToken()),
 		serverutil.ApiRoute("GET", "/files/list-archive", r.listArchive, serverutil.WithQueryToken()),
