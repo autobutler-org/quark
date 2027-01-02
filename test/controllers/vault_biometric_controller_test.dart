@@ -41,15 +41,11 @@ void main() {
   String? currentAccountKey() =>
       vaultBiometricAccountKey(host: currentHost, username: currentUsername);
 
-  VaultController makeController({
-    Duration autoLockAfter = const Duration(minutes: 15),
-    Future<Uint8List> Function()? authSalt,
-  }) {
+  VaultController makeController({Future<Uint8List> Function()? authSalt}) {
     final c = server.controller(
       crypto,
       events: events.stream,
       session: session,
-      autoLockAfter: autoLockAfter,
       authSalt: authSalt,
       biometricKeystore: keystore,
       accountKey: currentAccountKey,
@@ -115,9 +111,9 @@ void main() {
     expect(second.formError, isNull);
   });
 
-  test('manual lock and idle lock forget in-memory key but keep keystore '
+  test('lock forgets in-memory key but keeps biometric autofill keystore '
       'entry without auto-prompting again', () async {
-    final c = makeController(autoLockAfter: const Duration(milliseconds: 40));
+    final c = makeController();
     await c.load();
     await c.setUp(_password);
     await c.save(entry);
@@ -130,12 +126,8 @@ void main() {
     expect(c.shouldAutoPromptBiometric, isFalse);
     expect(keystore.stored, isNotEmpty);
 
-    // Re-unlock with biometrics, then let the idle timer lock it.
     expect(await c.unlockWithBiometrics(), isTrue);
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    expect(c.status, VaultStatus.locked);
-    expect(c.canUnlockWithBiometrics, isTrue);
-    expect(c.shouldAutoPromptBiometric, isFalse);
+    expect(c.status, VaultStatus.unlocked);
     expect(keystore.stored, isNotEmpty);
   });
 
@@ -288,7 +280,7 @@ void main() {
       },
     );
 
-    test('startOver deletes the cached key', () async {
+    test('startOver deletes the cached key and opens a fresh vault', () async {
       final c = makeController();
       await c.load();
       await c.setUp(_password);
@@ -297,7 +289,7 @@ void main() {
 
       await c.startOver(_password);
 
-      expect(c.status, VaultStatus.noVault);
+      expect(c.status, VaultStatus.unlocked);
       expect(keystore.stored, isEmpty);
       expect(c.biometricEnabled, isFalse);
     });

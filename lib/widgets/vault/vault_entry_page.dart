@@ -213,11 +213,9 @@ class _VaultEntryPageState extends State<VaultEntryPage> {
                       folderName: controller.folderNameOf(draft.folderId),
                       showPassword: _showPassword,
                       onToggleShowPassword: () {
-                        controller.touch();
                         setState(() => _showPassword = !_showPassword);
                       },
                       onCopy: (label, value) {
-                        controller.touch();
                         copyToClipboard(
                           context,
                           value,

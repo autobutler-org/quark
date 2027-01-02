@@ -1,10 +1,5 @@
-/// The vault's tuning values (#3461), now that the client does what the
-/// Quark's vault did.
+/// The vault's tuning values (#3461, #6119).
 abstract final class VaultConfig {
-  /// How long an unlocked vault sits untouched before it locks itself and
-  /// forgets its key. The server-side vault's default was 900 seconds.
-  static const Duration autoLockAfter = Duration(minutes: 15);
-
   /// The largest export file an import reads. Parsing works on the whole
   /// document, so it is read into memory and has to be bounded; an export of
   /// tens of thousands of logins is a few megabytes.

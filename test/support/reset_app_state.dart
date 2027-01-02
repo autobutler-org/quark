@@ -61,6 +61,7 @@ Future<void> Function() _captureAppState() {
     _restore(() => authStatusProbe, (v) => authStatusProbe = v),
     _restore(() => vaultKeyFetch, (v) => vaultKeyFetch = v),
     _restore(() => chatKeysOnSignIn, (v) => chatKeysOnSignIn = v),
+    _restore(() => vaultKeysOnSignIn, (v) => vaultKeysOnSignIn = v),
     _restore(() => MusicEngine.create, (v) => MusicEngine.create = v),
     _restore(() => PhotoDiskCache.previews, (v) => PhotoDiskCache.previews = v),
     _restore(
@@ -105,6 +106,7 @@ Future<void> Function() _captureAppState() {
     for (final restore in restoreHooks) {
       restore();
     }
+    resetAuthKeyControllersForTest();
     resetSharedHttpClient();
     resetRouterLandingState();
     FileBrowserCache.instance = FileBrowserCache();

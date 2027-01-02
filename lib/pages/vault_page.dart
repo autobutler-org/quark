@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/file_save.dart';
 import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
@@ -22,6 +23,7 @@ import 'package:quark/utils/web_download.dart' as web_download;
 import 'package:quark/widgets/recovery_phrase_wrap_banner.dart';
 import 'package:quark/widgets/add_recovery_phrase_wrap_dialog.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/login/session_reauth_prompt.dart';
 import 'package:quark/widgets/vault/vault_bar_bottom.dart';
 import 'package:quark/widgets/vault/vault_create_sheet.dart';
 import 'package:quark/widgets/vault/vault_entry_page.dart';
@@ -32,29 +34,33 @@ import 'package:quark/widgets/vault/vault_start_over_dialog.dart';
 import 'package:quark_icons/quark_icons.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
-/// The Vault page (#3461): every signed-in account's own password vault,
-/// encrypted on the client.
+/// The Vault page (#3461, #6119): every signed-in account's own password
+/// vault, encrypted on the client and kept open for the signed-in session.
 ///
 /// A composition over [VaultController], which holds the vault's state and
-/// does all of its crypto: set up or unlock with the login password, then
+/// does all of its crypto: unlocked or provisioned during sign-in, then
 /// list, search, add, edit, delete, import and export. A vault restored onto
 /// new hardware asks for the password it was backed up with and the password
 /// the account signs in with now, and then opens with that sign-in password.
 /// That prompt warns against typing a password someone else supplied
 /// (quark-project#267): opening a vault that way would keep it under a key
-/// that person knows.
+/// that person knows. A vault left behind after an account recovery without a
+/// phrase wrap offers re-wrapping with the previous password or **Start over**
+/// (JN-VT-021).
 ///
-/// On a phone (#4234) the bar holds Lock vault and a More menu with Export;
-/// the search field and folder chips come first under it, and a `+` button
-/// opens New entry, New folder and Import. Wider, `VaultBarBottom` carries
-/// those four. Each entry row's ⋮ copies its password or username, edits it,
-/// or deletes it.
+/// On a phone (#4234) the bar holds a More menu with Export; the search field
+/// and folder chips come first under it, and a `+` button opens New entry, New
+/// folder and Import. Wider, `VaultBarBottom` carries those four. Each entry
+/// row's ⋮ copies its password or username, edits it, or deletes it.
 class VaultPage extends StatefulWidget {
   /// Creates the page over [controller], the app's vault by default.
-  const VaultPage({this.controller, super.key});
+  const VaultPage({this.controller, this.onReauthenticate, super.key});
 
   /// The vault shown. Tests pass one with fake services.
   final VaultController? controller;
+
+  /// Optional session re-authentication handler override for isolated tests.
+  final Future<void> Function(String password)? onReauthenticate;
 
   @override
   State<VaultPage> createState() => _VaultPageState();
@@ -65,21 +71,19 @@ class _VaultPageState extends State<VaultPage>
   late final VaultController _vault =
       widget.controller ?? VaultController.instance;
   bool _importing = false;
-  bool _preferPassword = false;
 
   @override
   Future<void> refresh() => _vault.load();
 
-  void _lockVault() {
-    setState(() => _preferPassword = false);
-    _vault.lock();
-  }
-
-  Future<void> _unlockWithBiometrics() async {
-    final unlocked = await _vault.unlockWithBiometrics();
-    if (unlocked && mounted && _preferPassword) {
-      setState(() => _preferPassword = false);
+  Future<void> _reauthenticateSession(String password) async {
+    if (widget.onReauthenticate case final custom?) {
+      return custom(password);
     }
+    if (widget.controller != null) {
+      await _vault.signedIn(password: password, allowUnrecoverable: false);
+      return;
+    }
+    await AuthService.unlockSessionKeys(password);
   }
 
   Future<void> _enableBiometricUnlock() async {
@@ -88,12 +92,12 @@ class _VaultPageState extends State<VaultPage>
     if (enabled) {
       showMessage(
         context,
-        'Face or fingerprint unlock turned on for this device.',
+        'Face or fingerprint autofill turned on for this device.',
       );
     } else if (_vault.biometricNotice case final notice?) {
       showMessage(
         context,
-        Errors.message(notice, 'turn on face or fingerprint unlock'),
+        Errors.message(notice, 'turn on face or fingerprint autofill'),
       );
     }
   }
@@ -104,7 +108,7 @@ class _VaultPageState extends State<VaultPage>
       if (mounted) {
         showMessage(
           context,
-          'Face or fingerprint unlock turned off on this device.',
+          'Face or fingerprint autofill turned off on this device.',
         );
       }
     } else {
@@ -113,7 +117,6 @@ class _VaultPageState extends State<VaultPage>
   }
 
   void _openEntry([int? id, bool edit = false]) {
-    _vault.touch();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) =>
@@ -124,7 +127,6 @@ class _VaultPageState extends State<VaultPage>
 
   /// Runs what entry [id]'s ⋮ menu chose.
   Future<void> _entryAction(int id, VaultEntryAction action) async {
-    _vault.touch();
     final entry = _vault.draftOf(id);
     switch (action) {
       case VaultEntryAction.copyPassword:
@@ -239,7 +241,6 @@ class _VaultPageState extends State<VaultPage>
   /// Asks for a folder's name and makes it. The dialog stays open with what
   /// was typed until the folder is saved, and shows why it was not.
   Future<void> _newFolder() async {
-    _vault.touch();
     var saving = false;
     Object? error;
     await showDialog<void>(
@@ -340,25 +341,15 @@ class _VaultPageState extends State<VaultPage>
         final status = _vault.status;
         final unlocked = status == VaultStatus.unlocked;
         final restored = _vault.opensWithBackupPassword;
+        final unopenable = _vault.unopenableWithLoginPassword;
+        final needsReauth = _vault.needsSessionReauth;
         final formError = _vault.formError;
-        final biometricNotice = _vault.biometricNotice;
         final error = _vault.error;
-        final showBiometricPrompt =
-            _vault.canUnlockWithBiometrics && !_preferPassword;
-        if (showBiometricPrompt && _vault.shouldAutoPromptBiometric) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted &&
-                _vault.shouldAutoPromptBiometric &&
-                !_preferPassword) {
-              _unlockWithBiometrics();
-            }
-          });
-        }
         final showBiometricSetting =
             _vault.biometricAvailable || _vault.biometricEnabled;
         final writesPaused = _vault.writesPaused;
-        // A phone's bar holds two actions, so the create actions move to a
-        // + button and Export to More (#4234).
+        // A phone's bar holds More -> Export, and a + button for creating
+        // entries, folders, and imports (#4234).
         final phone = QuarkAppBar.isCompact(context);
         return QuarkPageScaffold(
           title: 'Vault',
@@ -370,13 +361,6 @@ class _VaultPageState extends State<VaultPage>
             onRefresh: unlocked ? manualRefresh : null,
             isRefreshing: isRefreshing,
             actions: [
-              if (unlocked)
-                QuarkBarIconButton(
-                  key: const ValueKey('vault_lock'),
-                  icon: QuarkIcons.lock_open,
-                  tooltip: 'Lock vault',
-                  onPressed: _lockVault,
-                ),
               if (unlocked && phone)
                 VaultExportMenu(
                   onExport: _export,
@@ -410,7 +394,8 @@ class _VaultPageState extends State<VaultPage>
                 )
               : null,
           bottomBar: switch (status) {
-            VaultStatus.locked when !restored && _vault.missingPhraseWrap =>
+            VaultStatus.locked
+                when unopenable && !restored && _vault.missingPhraseWrap =>
               Material(
                 key: const ValueKey('vault_locked_no_phrase_notice'),
                 color: QuarkTokens.of(context).warning.withValues(alpha: 0.15),
@@ -429,6 +414,9 @@ class _VaultPageState extends State<VaultPage>
               RecoveryPhraseWrapBanner(onAdd: _addRecoveryPhrase),
             VaultStatus.unlocked when _vault.shouldOfferBiometricUnlock =>
               VaultBiometricOfferBanner(
+                message:
+                    'Use your face or fingerprint to fill passwords in other '
+                    'apps on this device.',
                 isBusy: _vault.isBiometricBusy,
                 onEnable: _enableBiometricUnlock,
                 onDismiss: _vault.dismissBiometricOffer,
@@ -448,38 +436,16 @@ class _VaultPageState extends State<VaultPage>
               message: Errors.message(error, 'load your vault'),
               onRetry: manualRefresh,
             ),
-            VaultStatus.noVault => VaultPasswordForm(
-              key: const ValueKey('vault_setup'),
-              icon: QuarkIcons.shield_outlined,
-              title: 'Set up your vault',
-              message:
-                  'Your Quark password is the one you sign in to Quark with. '
-                  'Your vault is encrypted on your devices with it, so there '
-                  'is no second password to remember. Nobody else, not even '
-                  'an admin, can open it.',
-              submitLabel: 'Set up vault',
-              phraseHelp:
-                  'Your account recovery phrase lets a recovery keep this '
-                  'vault if you forget your password. Quark checks that it '
-                  'matches your account before setting up the vault.',
-              isBusy: _vault.isBusy,
-              error: formError == null
-                  ? null
-                  : Errors.message(formError, 'set up your vault'),
-              onSubmit: (password, phrase, [_ = '']) =>
-                  _vault.setUp(password, phrase: phrase),
+            VaultStatus.noVault ||
+            VaultStatus.locked when needsReauth => SessionReauthPrompt(
+              onUnlock: _reauthenticateSession,
+              onSignOut: widget.controller == null ? AuthService.logout : null,
             ),
-            VaultStatus.locked when showBiometricPrompt => VaultBiometricPrompt(
-              isBusy: _vault.isBusy,
-              error: biometricNotice == null
-                  ? null
-                  : Errors.message(biometricNotice, 'unlock your vault'),
-              onUnlock: _unlockWithBiometrics,
-              onUsePassword: () => setState(() => _preferPassword = true),
-            ),
-            VaultStatus.locked => VaultPasswordForm(
+            VaultStatus.noVault || VaultStatus.locked => VaultPasswordForm(
               key: const ValueKey('vault_unlock'),
-              title: 'Your vault is locked',
+              title: restored
+                  ? 'Unlock your restored vault'
+                  : 'Recover or replace your vault',
               message: restored
                   ? 'Enter the Quark password you had when this vault was '
                         'backed up. Use only a password you chose yourself: '
@@ -487,24 +453,24 @@ class _VaultPageState extends State<VaultPage>
                         'enter it, and use Start over instead. Your vault is '
                         'then re-wrapped under the password you sign in with '
                         'now, and that password opens it from then on.'
-                  : 'Enter your Quark password, the one you sign in to Quark '
-                        'with. Your vault opens on this device; the Quark '
-                        'never sees what is in it.',
+                  : 'This vault was encrypted under an earlier password before '
+                        'your account was recovered. Enter that previous '
+                        'password and your current Quark password to keep its '
+                        'entries, or use Start over to delete it and start a '
+                        'new vault.',
               submitLabel: 'Unlock',
               passwordLabel: restored
                   ? 'Quark password from the backup'
-                  : 'Quark password',
-              secondPasswordLabel: restored ? 'Current Quark password' : null,
+                  : 'Previous Quark password',
+              secondPasswordLabel: 'Current Quark password',
               isBusy: _vault.isBusy,
               error: formError == null
                   ? null
                   : Errors.message(formError, 'unlock your vault'),
               secondaryLabel: 'Start over',
               onSecondary: _startOver,
-              onSubmit: (password, _, [login = '']) {
-                _preferPassword = false;
-                _vault.unlock(password, loginPassword: login);
-              },
+              onSubmit: (password, _, [login = '']) =>
+                  _vault.unlock(password, loginPassword: login),
             ),
             // A phone's bar has no refresh slot, so the list pulls to
             // refresh (#4150).

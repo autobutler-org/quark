@@ -36,6 +36,7 @@ import 'package:quark/models/chat_search_entry.dart';
 import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/models/path_grant.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_channels_service.dart';
 import 'package:quark/services/chat_collapsed_areas_store.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -447,7 +448,11 @@ class ChatController extends ChangeNotifier with SafeNotifier {
        _needsRecoveryPhraseWrap =
            needsRecoveryPhraseWrap ??
            (() => ChatKeysController.instance.needsRecoveryPhraseWrap),
-       _unlock = unlock ?? ChatKeysController.instance.unlock,
+       _unlock =
+           unlock ??
+           (isUnlocked == null
+               ? AuthService.unlockSessionKeys
+               : ChatKeysController.instance.unlock),
        _isWaitingForKey =
            isWaitingForKey ?? ChatChannelKeysController.instance.isWaiting,
        _keyChanges =

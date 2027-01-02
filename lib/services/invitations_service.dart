@@ -105,61 +105,67 @@ class InvitationsService with AuthenticatedService {
       username: username,
       password: password,
       use: AuthSecretUse.newCredential,
+      keepKeys: true,
     );
-    final mine = await AuthService.newRecoveryPhrase(secret.salt);
-    final Map<String, dynamic> body;
     try {
-      final response = await AuthService.sendNoRedirect(
-        'POST',
-        _baseUri.resolve('$apiBasePath/auth/invitations/accept'),
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'code': code,
-          'authKey': secret.authKey,
-          'recoveryKey': mine.keys.authKey,
-          'recoveryPhraseWords': recoveryPhraseWords,
-        }),
-      );
-      if (response.statusCode == 404) {
-        throw const MessageException(Errors.invitationExpired);
+      final mine = await AuthService.newRecoveryPhrase(secret.salt);
+      final Map<String, dynamic> body;
+      try {
+        final response = await AuthService.sendNoRedirect(
+          'POST',
+          _baseUri.resolve('$apiBasePath/auth/invitations/accept'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'code': code,
+            'authKey': secret.authKey,
+            'recoveryKey': mine.keys.authKey,
+            'recoveryPhraseWords': recoveryPhraseWords,
+          }),
+        );
+        if (response.statusCode == 404) {
+          throw const MessageException(Errors.invitationExpired);
+        }
+        throwUnlessOk(
+          response,
+          'finish setting up your account',
+          orMessage: true,
+        );
+        body = jsonDecode(response.body) as Map<String, dynamic>;
+      } catch (_) {
+        mine.keys.dispose();
+        rethrow;
       }
-      throwUnlessOk(
-        response,
-        'finish setting up your account',
-        orMessage: true,
-      );
-      body = jsonDecode(response.body) as Map<String, dynamic>;
-    } catch (_) {
-      mine.keys.dispose();
-      rethrow;
-    }
 
-    final token = body['token'] as String;
-    final createdUsername = body['username'] as String? ?? username;
-    final rawLanding = body['landingApp'];
-    final landingApp = rawLanding is String && rawLanding.isNotEmpty
-        ? rawLanding
-        : null;
-    final apps = List<String>.unmodifiable(
-      (body['apps'] as List? ?? const []).whereType<String>(),
-    );
-    await AppSettings.instance.recordKeyedAccount(
-      createdUsername,
-      auth: true,
-      recovery: true,
-    );
-    AuthService.unlockChatKeysInBackground(
-      password: password,
-      recovery: mine.keys,
-      sessionToken: token,
-      authSalt: secret.salt,
-    );
-    return AcceptedInvitation(
-      sessionToken: token,
-      username: createdUsername,
-      recoveryPhrase: mine.phrase,
-      apps: apps,
-      landingApp: landingApp,
-    );
+      final token = body['token'] as String;
+      final createdUsername = body['username'] as String? ?? username;
+      final rawLanding = body['landingApp'];
+      final landingApp = rawLanding is String && rawLanding.isNotEmpty
+          ? rawLanding
+          : null;
+      final apps = List<String>.unmodifiable(
+        (body['apps'] as List? ?? const []).whereType<String>(),
+      );
+      await AppSettings.instance.recordKeyedAccount(
+        createdUsername,
+        auth: true,
+        recovery: true,
+      );
+      await AuthService.unlockKeysForSignIn(
+        password: password,
+        secret: secret,
+        recovery: mine.keys,
+        sessionToken: token,
+        username: createdUsername,
+      );
+      return AcceptedInvitation(
+        sessionToken: token,
+        username: createdUsername,
+        recoveryPhrase: mine.phrase,
+        apps: apps,
+        landingApp: landingApp,
+      );
+    } finally {
+      secret.dispose();
+    }
   }
 }

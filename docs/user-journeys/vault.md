@@ -1,29 +1,31 @@
 # Vault Journeys
 
-Covers the Vault (`/vault`) — password manager setup, entry management, folders, import/export, face or fingerprint
-unlock, and mobile password autofill.
+Covers the Vault (`/vault`) — automatic provisioning and session unlock at sign-in, entry management, folders,
+import/export, face or fingerprint autofill setup, and mobile password autofill.
 
 Every account has a vault of its own (#3456), and every journey here works the same for a member and an admin. The
-vault is encrypted and decrypted in the app with a key that opens with the account's login password, so there is no
-second password, and the Quark stores only ciphertext. Nobody else can open an account's vault, an admin included,
-and there is no admin recovery: losing both the password and the recovery phrase loses the vault.
+vault is encrypted and decrypted in the app with a key wrapped under keys derived from the account's login password and
+16-word recovery phrase, so there is no second password, and the Quark stores only ciphertext. Signing in unlocks (or
+provisions) the vault automatically and keeps it open across app restarts, browser reloads, and new tabs until the
+account signs out (#6119). Nobody else can open an account's vault, an admin included, and there is no admin recovery:
+losing both the password and the recovery phrase loses the vault.
 
 ---
 
 ### JN-VT-000: A member has their own vault
 
-**Preconditions:** Two accounts, an admin and a member who is not an admin. Each has set up a vault (JN-VT-001) and
-saved an entry in it (JN-VT-006).
+**Preconditions:** Two accounts, an admin and a member who is not an admin. Each has signed in and saved an entry in
+their vault (JN-VT-006).
 
 **Steps:**
 
 1. Signed in as the member, open the navigation drawer and tap **Vault**.
-2. Unlock the vault with the member's password (JN-VT-003).
-3. Sign out, sign in as the admin, and open `/vault`.
+2. Sign out, sign in as the admin, and open `/vault`.
 
 **Expected result:**
 
-- The drawer has a **Vault** row for the member, and `/vault` opens for them.
+- The drawer has a **Vault** row for the member, and `/vault` opens straight to their entries without an extra password
+  prompt.
 - The member sees only their own entries, and the admin only theirs. Neither vault shows the other's.
 
 **Notes:**
@@ -35,38 +37,31 @@ saved an entry in it (JN-VT-006).
 
 ---
 
-### JN-VT-001: Set up the vault for the first time
+### JN-VT-001: Provision the vault automatically at sign-in
 
-**Preconditions:** The signed-in account has no vault yet.
+**Preconditions:** An account is created during initial Quark setup, invitation acceptance, or signs in for the first
+time with no vault key stored yet.
 
 **Steps:**
 
-1. Navigate to `/vault`.
-2. The app shows **Set up your vault** (not the unlock form or the entry list).
-3. Enter your Quark password (the password you sign in to Quark with) in **Quark password**.
-4. Optionally, enter the account's recovery phrase in **Recovery phrase (optional)**.
-5. Tap **Set up vault**.
+1. Complete setup, accept an invitation, or sign in with your Quark password.
+2. Navigate to `/vault`.
 
 **Expected result:**
 
-- The vault opens on the empty entry list (**No logins yet**, with an example login).
-- A password that is not the account's login password shows "That isn't your Quark password. The vault opens with
-  the password you sign in to Quark with." and sets nothing up.
+- `/vault` opens directly on the empty entry list (**No logins yet**, with an example login), with no **Set up your
+  vault** password form.
+- Accounts created via setup, invitation acceptance, or first-login phrase rotation automatically carry a
+  recovery-phrase wrap on their vault key so password recovery keeps the vault (JN-VT-020).
 
 **Notes:**
 
-- The app makes a random vault key and stores it on the Quark wrapped under a key the password derives. The
-  password itself is never sent. The same derivation gives the password's auth key, which the Quark checks before
-  it stores anything, so the vault is always wrapped under the login password and a later password change
-  (JN-VT-020) keeps it.
-- With the recovery phrase filled in, the Quark confirms its recovery key against the account's stored recovery
-  key before writing anything: a mistyped phrase shows "That isn't your account's recovery phrase. Nothing was
-  changed." and leaves no vault behind. When valid, the key is stored wrapped under a key the phrase derives, so a
-  recovery with that phrase keeps the vault (JN-VT-020).
-- A vault set up without the phrase has no phrase wrap. When unlocked, the app prompts **Add recovery phrase**
-  to confirm your Quark password and recovery phrase and add that wrap before a recovery leaves it behind. If you lock
-  or recover before adding it, the locked vault form warns that recovery will not carry it over and offers **Start
-  over**.
+- During sign-in, the app reuses the single `Argon2id` derivation of the login password to wrap a fresh random vault
+  key and upload it (`PUT /api/v1/vault/key`, or `PUT /api/v1/auth/recovery-key` during phrase rotation). The raw
+  password and raw vault key never leave the device.
+- If a vault was created without a recovery-phrase wrap (for example on an older build), the unlocked vault shows the
+  **Add recovery phrase** banner so you can confirm your Quark password and recovery phrase once to add that backup
+  wrap (#3530).
 
 ---
 
@@ -76,67 +71,47 @@ Retired by #3456: the vault lives in the main database, not on a storage device,
 
 ---
 
-### JN-VT-003: Unlock the vault
+### JN-VT-003: Re-authenticate once when a session lacks cached keys
 
-**Preconditions:** The account has a vault (JN-VT-001), and it is locked.
+**Preconditions:** The browser or app holds an authenticated session whose local key cache is absent — for example after
+signing in with a QR connect code (JN-AUTH-009), upgrading from a build before session key caching (#6119), or manually
+clearing local browser storage while a session cookie remained.
 
 **Steps:**
 
-1. Navigate to `/vault`.
-2. The app shows **Your vault is locked**.
-3. Enter your Quark password (the password you sign in to Quark with) in **Quark password**.
-4. Tap **Unlock**.
+1. Navigate to `/vault` (or `/chat`).
+2. The app shows **Confirm your Quark password** (`session_reauth_prompt`).
+3. Enter your Quark password and tap **Continue** (or tap **Sign out** to return to `/login`).
 
 **Expected result:**
 
-- The vault unlocks and the entry list is displayed.
-- Folders and entries are visible.
-
-**Notes:**
-
-- The vault stays unlocked across pages until it is locked (JN-VT-005), sits untouched for 15 minutes, or the
-  account signs out.
+- Both **Vault** and **Chat** unlock and cache their keys for the rest of the session from that single password entry.
+- Reloading the tab, opening a new browser tab, or restarting the app while still signed in opens `/vault` directly
+  without prompting again.
 
 ---
 
-### JN-VT-004: Unlock with wrong password
+### JN-VT-004: Session re-authentication rejects a wrong password
 
-**Preconditions:** The account has a vault, and it is locked.
+**Preconditions:** Same as JN-VT-003.
 
 **Steps:**
 
 1. Navigate to `/vault`.
-2. Enter a password other than the login password.
-3. Tap **Unlock**.
+2. Enter a password other than the login password in **Confirm your Quark password**.
+3. Tap **Continue**.
 
 **Expected result:**
 
-- "That Quark password doesn't unlock your vault." appears under the field.
-- The vault stays locked.
-
-**Notes:**
-
-- The password is checked in the app, against the wrapped key, so a wrong one sends nothing to the Quark.
+- An inline error explains that the password does not match, and neither Vault nor Chat unlocks.
 
 ---
 
-### JN-VT-005: Lock the vault
+### JN-VT-005: Manual vault lock and idle auto-lock while signed in (retired)
 
-**Preconditions:** The vault is unlocked.
-
-**Steps:**
-
-1. Navigate to `/vault`.
-2. Tap **Lock vault** in the top bar.
-
-**Expected result:**
-
-- The vault goes back to **Your vault is locked**.
-- The entry list is no longer visible.
-
-**Notes:**
-
-- Locking forgets the key and every decrypted entry on this device. Fifteen minutes without use does the same.
+Retired by #6119: while an account is signed in, Vault stays unlocked for that session without a **Lock vault** bar
+button or 15-minute idle re-lock. Signing out, switching accounts, removing the saved Quark, or session expiration
+immediately wipes the cached vault key and decrypted entries from the device or browser.
 
 ---
 
@@ -429,47 +404,48 @@ restored.
 
 1. Navigate to `/settings/account` and tap **Change password**.
 2. Enter the current password and a new one, and confirm.
-3. Navigate to `/vault`, lock the vault if it is unlocked (JN-VT-005), and unlock it with the new password.
-4. Lock it again and try the old password.
+3. Sign out, sign back in with the new password, and navigate to `/vault`.
 
 **Expected result:**
 
-- Step 3 unlocks the vault, and every entry is still there.
-- Step 4 shows "That Quark password doesn't unlock your vault."
+- `/vault` opens automatically with every entry still there.
 
 **Notes:**
 
 - The app opens the vault key with the current password and sends it back wrapped under the new one, in the same
   request that changes the password. The entries themselves are not touched.
 - A recovery with the recovery phrase (JN-AUTH-005) keeps the vault the same way, as long as the vault key has a
-  phrase wrap: the phrase was typed at setup (JN-VT-001), added afterwards from the **Add recovery phrase** prompt
-  in Vault or Chat, or the account was given a new phrase. Without one, nothing the account still holds opens the
-  vault; the recovery screen says so and JN-VT-021 is the way out.
+  phrase wrap: provisioned at setup or invitation acceptance (JN-VT-001), added afterwards from the **Add recovery
+  phrase** prompt in Vault or Chat, or rotated onto a new phrase. Without one, nothing the account still holds opens
+  the vault unless the user still remembers their previous password; the recovery screen says so and JN-VT-021 is the
+  way out.
 
 ---
 
-### JN-VT-021: Start over when the password no longer opens the vault
+### JN-VT-021: Recover or start over when the current password no longer opens the vault
 
-**Preconditions:** The account has a vault that its current login password does not open, such as one set up before
-a recovery that could not carry it over.
+**Preconditions:** The account has a vault that its current login password does not open, such as one created before
+a recovery that had no recovery-phrase wrap.
 
 **Steps:**
 
-1. Navigate to `/vault`.
-2. Tap **Start over** under the unlock form.
-3. Read the confirmation, enter **Quark password**, then tap **Delete vault**.
+1. Navigate to `/vault`, where **Recover or replace your vault** is shown.
+2. Either enter **Previous Quark password** and **Current Quark password** and tap **Unlock** (if you remember the
+   earlier password), or tap **Start over** under the form, enter your current **Quark password**, and tap **Delete
+   vault**.
 
 **Expected result:**
 
-- The confirmation says every saved login is deleted, on every device, and nobody can get them back.
-- After confirming, the app shows **Set up your vault** (JN-VT-001).
+- Entering the previous and current passwords re-wraps the existing vault under your current password and opens every
+  saved entry.
+- Choosing **Start over** warns that every saved login is deleted on every device and nobody can get them back, then
+  deletes the old vault and immediately opens a fresh empty vault (**No logins yet**) without a second password form.
 - Canceling leaves the vault as it was.
 
 **Notes:**
 
-- Nobody, an admin included, can recover a vault the account's password and recovery phrase no longer open. This is
-  the only way out.
-- The account's other open sessions lock and show the setup screen too.
+- Nobody, an admin included, can recover a vault that neither the recovery phrase nor a remembered password opens.
+- The account's other open sessions drop the deleted vault when notified.
 
 ---
 
@@ -527,41 +503,34 @@ a browser extension or imported from a Quark JSON export.
 
 ---
 
-### JN-VT-024: Turn on and turn off face or fingerprint unlock for the vault
+### JN-VT-024: Turn on and turn off face or fingerprint autofill for the vault
 
 **Preconditions:** Signed in on an iPhone or iPad with Face ID or Touch ID set up, or an Android phone running
-Android 10 or newer with a face or fingerprint lock set up. The account has a vault (JN-VT-001).
+Android 10 or newer with a face or fingerprint lock set up.
 
 **Steps:**
 
-1. Open Quark, go to **Vault**, and unlock it with your Quark password (JN-VT-003).
-2. On the banner near the top that says "Unlock your vault with your face or fingerprint on this device.", tap
-   **Turn on** (or tap **More** / **Export** in the top bar and tap **Turn on face or fingerprint unlock**).
+1. Open Quark and go to **Vault** (already unlocked for your signed-in session).
+2. On the banner near the top that says "Use your face or fingerprint to fill passwords in other apps on this device.",
+   tap **Turn on** (or tap **More** / **Export** in the top bar and tap **Turn on face or fingerprint unlock**).
 3. Confirm with your face or fingerprint when your phone asks.
-4. Tap **Lock vault** in the top bar (JN-VT-005), then open **Vault** again.
-5. Confirm with your face or fingerprint (or tap **Use Quark password instead** to type your Quark password).
-6. To turn it off later, open the unlocked vault, tap **More** / **Export** in the top bar, and tap **Turn off face
-   or fingerprint unlock**.
+4. To turn it off later, open **Vault**, tap **More** / **Export** in the top bar, and tap **Turn off face or
+   fingerprint unlock**.
 
 **Expected result:**
 
-- After step 3, a message says "Face or fingerprint unlock turned on for this device."
-- After step 4, the locked vault shows "Use your face or fingerprint to open your vault on this device." with
-  **Unlock** and **Use Quark password instead**.
-- After step 5, your saved logins appear without typing your Quark password.
-- After step 6, a message says "Face or fingerprint unlock turned off on this device." The next time the vault locks,
-  it asks for your Quark password again, and mobile password autofill stops until you turn it back on.
+- After step 3, a message says "Face or fingerprint autofill turned on for this device.", and mobile password autofill
+  (JN-VT-025, JN-VT-027) can unlock your saved logins in other apps with your face or fingerprint.
+- After step 4, a message says "Face or fingerprint autofill turned off on this device.", and mobile password autofill
+  stops until you turn it back on.
 
 **Notes:**
 
-- This setting is off by default and applies only to this phone or tablet. Web browsers and desktop apps always use
-  your Quark password.
+- This setting is off by default and applies only to this phone or tablet. Inside the Quark app itself, your vault
+  stays unlocked for your signed-in session without extra prompts (#6119).
 - Your phone's passcode is never accepted as a shortcut here — only your face or fingerprint.
-- If you add or remove a face or fingerprint in your phone's settings, Quark clears the saved unlock and says "Your
-  fingerprints or face changed, so unlock with your Quark password once." If you replace your vault from another
-  device (JN-VT-021), Quark says "Your vault changed on another device, so unlock with your Quark password once."
-- Changing your Quark login password (JN-VT-020) keeps face or fingerprint unlock working.
-- Hardware biometric unlock has been tested via automated unit and widget tests, and still needs hands-on
+- Changing your Quark login password (JN-VT-020) keeps face or fingerprint autofill working.
+- Hardware biometric autofill has been tested via automated unit and widget tests, and still needs hands-on
   verification on physical iOS and Android devices before release.
 
 ---

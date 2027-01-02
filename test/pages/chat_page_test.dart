@@ -430,33 +430,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('locked chat asks for the password first', (tester) async {
+  testWidgets('locked chat asks for session re-authentication once (#6119)', (
+    tester,
+  ) async {
     final (_, fake) = await pumpChat(
       tester,
       wide,
       chat: FakeChat(unlocked: false),
     );
 
-    expect(find.byKey(const ValueKey('chat_unlock_password')), findsOneWidget);
+    expect(find.byKey(const ValueKey('session_reauth_prompt')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vault_password_field')), findsOneWidget);
     expect(find.byKey(const ValueKey('message_composer_field')), findsNothing);
 
     await tester.enterText(
-      find.byKey(const ValueKey('chat_unlock_password')),
+      find.byKey(const ValueKey('vault_password_field')),
       'wrong',
     );
-    await tester.tap(find.byKey(const ValueKey('chat_unlock_submit')));
+    await tester.tap(find.byKey(const ValueKey('vault_password_submit')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('chat_unlock_password')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vault_password_field')), findsOneWidget);
     expect(
       find.textContaining("Couldn't unlock your messages"),
       findsOneWidget,
     );
 
     await tester.enterText(
-      find.byKey(const ValueKey('chat_unlock_password')),
+      find.byKey(const ValueKey('vault_password_field')),
       'right',
     );
-    await tester.tap(find.byKey(const ValueKey('chat_unlock_submit')));
+    await tester.tap(find.byKey(const ValueKey('vault_password_submit')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('message_composer_field')),

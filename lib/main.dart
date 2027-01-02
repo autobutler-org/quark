@@ -284,8 +284,9 @@ Future<void> _startServices() async {
   // Zero-knowledge APNs wake registration for iPhones (#5526) and the App
   // Store's Mac app (#5901). Does nothing anywhere else.
   unawaited(PushNotificationsController.instance.start());
-  // Not awaited: a cached chat identity is not worth holding the first frame.
+  // Not awaited: cached session keys are not worth holding the first frame.
   ChatKeysController.instance.start();
+  unawaited(VaultController.instance.start());
   // Opens the chat messages saved for search once chat unlocks (#2429). Before
   // any chat page, so an edit's event drops the old text before the page saves
   // the new.

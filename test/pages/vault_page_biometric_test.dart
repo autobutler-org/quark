@@ -5,7 +5,6 @@ import 'package:quark/models/vault_item.dart';
 import 'package:quark/pages/vault_page.dart';
 import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/vault_biometric_keystore.dart';
-import 'package:quark/utils/error_text.dart';
 import 'package:quark_widgets/quark_widgets.dart';
 
 import '../support/fake_vault.dart';
@@ -42,9 +41,10 @@ void main() {
     isSignedIn: () => session.value != null,
   );
 
-  Future<VaultController> pump(WidgetTester tester) async {
+  Future<VaultController> pumpUnlocked(WidgetTester tester) async {
     final vault = makeController();
     addTearDown(vault.dispose);
+    await vault.signedIn(password: _password, authSalt: fakeVaultSalt);
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
@@ -76,21 +76,25 @@ void main() {
     setup.dispose();
   }
 
-  testWidgets('offers biometric unlock after password unlock and turns it on', (
+  testWidgets('offers biometric autofill on unlocked vault and turns it on '
+      'and off from the More menu without a lock screen (#6119)', (
     tester,
   ) async {
     setViewport(tester, narrowViewport);
     await seed();
-    final vault = await pump(tester);
+    final vault = await pumpUnlocked(tester);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('vault_password_field')),
-      _password,
-    );
-    await tester.tap(find.byKey(const ValueKey('vault_password_submit')));
-    await tester.pumpAndSettle();
-
+    expect(vault.status, VaultStatus.unlocked);
+    expect(find.byKey(const ValueKey('vault_lock')), findsNothing);
     expect(find.byKey(const ValueKey('vault_biometric_offer')), findsOneWidget);
+    expect(
+      find.text(
+        'Use your face or fingerprint to fill passwords in other apps on this '
+        'device.',
+      ),
+      findsOneWidget,
+    );
+
     await tester.tap(
       find.byKey(const ValueKey('vault_biometric_offer_enable')),
     );
@@ -99,86 +103,6 @@ void main() {
     expect(vault.biometricEnabled, isTrue);
     expect(keystore.stored, isNotEmpty);
     expect(find.byKey(const ValueKey('vault_biometric_offer')), findsNothing);
-    vault.lock();
-  });
-
-  testWidgets(
-    'opens automatically with biometrics without asking for password',
-    (tester) async {
-      setViewport(tester, narrowViewport);
-      await seed(enableBiometrics: true);
-
-      final vault = await pump(tester);
-
-      expect(vault.status, VaultStatus.unlocked);
-      expect(find.text('Bank of Somewhere'), findsOneWidget);
-      expect(find.byKey(const ValueKey('vault_password_field')), findsNothing);
-      expect(keystore.loadCalls, 1);
-      vault.lock();
-    },
-  );
-
-  testWidgets('canceling biometrics shows calm prompt and password fallback', (
-    tester,
-  ) async {
-    setViewport(tester, narrowViewport);
-    await seed(enableBiometrics: true);
-    keystore.failLoadWith = VaultBiometricFailureReason.canceled;
-
-    await pump(tester);
-
-    expect(
-      find.byKey(const ValueKey('vault_biometric_prompt')),
-      findsOneWidget,
-    );
-    expect(find.text(Errors.vaultBiometricFailed), findsNothing);
-
-    await tester.tap(
-      find.byKey(const ValueKey('vault_biometric_use_password')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('vault_password_field')), findsOneWidget);
-  });
-
-  testWidgets('enrollment change falls back to password with plain notice', (
-    tester,
-  ) async {
-    setViewport(tester, narrowViewport);
-    await seed(enableBiometrics: true);
-    keystore.failLoadWith = VaultBiometricFailureReason.invalidated;
-
-    await pump(tester);
-
-    expect(find.byKey(const ValueKey('vault_password_field')), findsOneWidget);
-    expect(find.text(Errors.vaultBiometricChanged), findsOneWidget);
-    expect(keystore.stored, isEmpty);
-  });
-
-  testWidgets('manual lock stays locked until user taps Unlock, and More menu '
-      'turns biometric unlock off', (tester) async {
-    setViewport(tester, narrowViewport);
-    await seed(enableBiometrics: true);
-
-    final vault = await pump(tester);
-    expect(vault.status, VaultStatus.unlocked);
-    expect(keystore.loadCalls, 1);
-
-    await tester.tap(find.byKey(const ValueKey('vault_lock')));
-    await tester.pumpAndSettle();
-
-    expect(vault.status, VaultStatus.locked);
-    expect(
-      find.byKey(const ValueKey('vault_biometric_prompt')),
-      findsOneWidget,
-    );
-    // Did not immediately auto-prompt again after manual lock.
-    expect(keystore.loadCalls, 1);
-
-    await tester.tap(find.byKey(const ValueKey('vault_biometric_unlock')));
-    await tester.pumpAndSettle();
-    expect(vault.status, VaultStatus.unlocked);
-    expect(keystore.loadCalls, 2);
 
     // Turn off from the phone More menu.
     await tester.tap(find.byKey(const ValueKey('vault_export')));
@@ -188,23 +112,36 @@ void main() {
 
     expect(vault.biometricEnabled, isFalse);
     expect(keystore.stored, isEmpty);
-    vault.lock();
   });
 
-  testLargeText('biometric prompt lays out and meets tap target guidelines', (
+  testWidgets('dismissing biometric autofill offer hides banner', (
     tester,
-    _,
   ) async {
-    await seed(enableBiometrics: true);
-    keystore.failLoadWith = VaultBiometricFailureReason.canceled;
+    setViewport(tester, narrowViewport);
+    await seed();
+    await pumpUnlocked(tester);
 
-    await pump(tester);
-
-    expect(
-      find.byKey(const ValueKey('vault_biometric_prompt')),
-      findsOneWidget,
+    expect(find.byKey(const ValueKey('vault_biometric_offer')), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('vault_biometric_offer_dismiss')),
     );
-    expect(tester.takeException(), isNull);
-    await expectTapTargetGuidelines(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('vault_biometric_offer')), findsNothing);
   });
+
+  testLargeText(
+    'biometric autofill offer banner lays out and meets tap target guidelines',
+    (tester, _) async {
+      await seed();
+      await pumpUnlocked(tester);
+
+      expect(
+        find.byKey(const ValueKey('vault_biometric_offer')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await expectTapTargetGuidelines(tester);
+    },
+  );
 }

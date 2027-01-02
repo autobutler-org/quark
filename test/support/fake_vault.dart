@@ -230,13 +230,19 @@ class FakeVault {
     AccountCrypto crypto, {
     Stream<FileEvent> events = const Stream.empty(),
     Listenable? session,
-    Duration autoLockAfter = const Duration(minutes: 15),
+    Listenable? host,
     KdfParams kdfParams = cheapKdf,
     Future<Uint8List> Function()? authSalt,
     VaultBiometricKeystore? biometricKeystore,
     VaultAutofillCacheStore? autofillCacheStore,
     VaultAutofillAppLinksStore? autofillAppLinksStore,
     VaultIntegrityPinStore? integrityPinStore,
+    Future<String?> Function(String key)? readCache,
+    Future<void> Function(String key, String value)? writeCache,
+    Future<void> Function(String key)? deleteCache,
+    String? Function()? activeHost,
+    String? Function()? activeUsername,
+    bool persist = false,
     DateTime Function()? now,
     bool useAtomicCommits = true,
     String? Function()? accountKey,
@@ -260,6 +266,12 @@ class FakeVault {
     biometricKeystore: biometricKeystore,
     autofillCacheStore: autofillCacheStore,
     autofillAppLinksStore: autofillAppLinksStore,
+    readCache: readCache,
+    writeCache: writeCache,
+    deleteCache: deleteCache,
+    activeHost: activeHost ?? () => 'https://quark.local',
+    activeUsername: activeUsername ?? () => 'ada',
+    persist: persist,
     accountKey:
         accountKey ??
         () => vaultBiometricAccountKey(
@@ -269,8 +281,8 @@ class FakeVault {
     isSignedIn: isSignedIn,
     events: events,
     session: session,
+    host: host,
     kdfParams: kdfParams,
-    autoLockAfter: autoLockAfter,
   );
 }
 

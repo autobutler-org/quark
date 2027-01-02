@@ -35,13 +35,19 @@ void main() {
   tearDown(() => events.close());
 
   VaultController controller({
-    Duration autoLockAfter = const Duration(minutes: 15),
+    Future<String?> Function(String key)? readCache,
+    Future<void> Function(String key, String value)? writeCache,
+    Future<void> Function(String key)? deleteCache,
+    bool persist = false,
   }) {
     final c = server.controller(
       crypto,
       events: events.stream,
       session: session,
-      autoLockAfter: autoLockAfter,
+      readCache: readCache,
+      writeCache: writeCache,
+      deleteCache: deleteCache,
+      persist: persist,
     );
     addTearDown(c.dispose);
     return c;
@@ -556,15 +562,37 @@ void main() {
       );
     });
 
-    test('happens on its own once the vault sits idle', () async {
-      final c = controller(autoLockAfter: const Duration(milliseconds: 50));
-      await c.load();
-      await c.setUp(_password);
+    test('persists the open vault key across restarts while signed in, and '
+        'wipes it on sign-out (#6119)', () async {
+      final cache = <String, String>{};
+      final c = controller(
+        readCache: (k) async => cache[k],
+        writeCache: (k, v) async => cache[k] = v,
+        deleteCache: (k) async => cache.remove(k),
+        persist: true,
+      );
+      await c.signedIn(password: _password, authSalt: fakeVaultSalt);
+      await c.save(github);
       expect(c.status, VaultStatus.unlocked);
+      expect(cache, isNotEmpty);
 
-      await Future<void>.delayed(const Duration(milliseconds: 120));
+      // A fresh controller on restart restores the cached key without prompting.
+      final restarted = controller(
+        readCache: (k) async => cache[k],
+        writeCache: (k, v) async => cache[k] = v,
+        deleteCache: (k) async => cache.remove(k),
+        persist: true,
+      );
+      await restarted.start();
+      await restarted.load();
+      expect(restarted.status, VaultStatus.unlocked);
+      expect(restarted.entries.single.data.name, 'GitHub');
 
-      expect(c.status, VaultStatus.locked);
+      // Signing out deletes the cached key immediately.
+      session.value = null;
+      await pumpEventQueue();
+      expect(restarted.status, VaultStatus.loading);
+      expect(cache, isEmpty);
     });
 
     test('happens when the session changes', () async {
@@ -609,16 +637,18 @@ void main() {
     });
   });
 
-  test('starting over deletes the vault', () async {
+  test('starting over deletes the old vault and immediately opens a fresh '
+      'empty vault (#3615, #6119)', () async {
     server.loginAuthKey = fakeLoginAuthKey(crypto, _password);
     final c = await unlocked();
     await c.save(github);
 
     await c.startOver(_password);
 
-    expect(c.status, VaultStatus.noVault);
-    expect(server.key, isNull);
+    expect(c.status, VaultStatus.unlocked);
+    expect(server.key, isNotNull);
     expect(server.items, isEmpty);
+    expect(c.entries, isEmpty);
   });
 
   test('starting over with a password the account does not sign in with '
@@ -683,7 +713,6 @@ void main() {
       );
       final exported = c.export(VaultExportFormat.json);
       await c.startOver(_password);
-      await c.setUp(_password);
 
       final result = await c.import(exported);
 

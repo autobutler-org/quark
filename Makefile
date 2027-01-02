@@ -1968,6 +1968,7 @@ test/unit/frontend/app: ## Run the app's unit tests (optional TOTAL_SHARDS=<n> S
 test/unit/frontend/browser: ## Run the tests that must also pass in a browser (needs Chrome, or CHROME_EXECUTABLE=<path>)
 	flutter test --platform chrome test/services/chat_room_crypto_test.dart
 	flutter test --platform chrome --wasm test/services/chat_room_browser_test.dart
+	flutter test --platform chrome --wasm test/utils/session_key_cache_browser_test.dart
 
 # Real voice room clients in one room of a real Quark, unseen and unheard (#5980). An app
 # client is the macOS app, on the WebRTC library the phone apps use too.

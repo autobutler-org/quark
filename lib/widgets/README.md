@@ -168,8 +168,6 @@ lib/widgets/
     chat_search_results.dart    the saved messages a chat search matched
                                 (#2429); data in, callbacks out, but app-side
                                 because only ChatPage uses it
-    chat_unlock_prompt.dart     the password prompt in place of chat while it
-                                is locked (web after a reload)
     chat_alert_level_menu_item.dart
                                 one alert level in the channel's settings menu
     chat_channel_header.dart    the open channel's name and topic, and its
@@ -475,6 +473,10 @@ lib/widgets/
                                 `legacyRecovery` (#2784)
     host_switcher.dart          ActiveHostCard plus the inline HostManager,
                                 shared by the login and setup pages
+    session_reauth_prompt.dart  shared password confirmation prompt when a
+                                pre-existing or QR-paired session lacks its
+                                cached Chat and Vault keys (#6119); calls
+                                AuthService.unlockSessionKeys and logout
     try_demo_button.dart        TryDemoButton, starts demo mode from sign-in;
                                 not coupled, a candidate for the package
   document_viewer/

@@ -1,6 +1,6 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/models/vault_item.dart';
 import 'package:quark/pages/vault_page.dart';
@@ -15,10 +15,11 @@ import '../support/text_scale.dart';
 
 const _password = 'correct horse battery staple';
 
-/// #3461: the vault page is a composition over [VaultController], which does
-/// the crypto. Every state lays out on a phone and a desktop, at 200% text
-/// too (#2606), and every control is labeled and big enough to hit (#2603,
-/// #2605).
+/// #3461, #6119: the vault page stays unlocked for the signed-in session, uses
+/// a single session re-authentication prompt when a pre-existing session has no
+/// cached key, and keeps the restored-vault and unopenable-vault recovery
+/// flows. Every state lays out on a phone and a desktop, at 200% text too
+/// (#2606), and every control is labeled and big enough to hit (#2603, #2605).
 void main() {
   late AccountCrypto crypto;
   late FakeVault server;
@@ -31,10 +32,13 @@ void main() {
           ..loginAuthKey = fakeLoginAuthKey(crypto, _password),
   );
 
-  /// Pumps the page over a controller on [server].
-  Future<VaultController> pump(WidgetTester tester) async {
-    final vault = server.controller(crypto);
-    addTearDown(vault.dispose);
+  /// Pumps the page over [vault] (or a fresh controller on [server]).
+  Future<VaultController> pump(
+    WidgetTester tester, {
+    VaultController? controller,
+  }) async {
+    final vault = controller ?? server.controller(crypto);
+    if (controller == null) addTearDown(vault.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: QuarkTheme.from(QuarkTokens.dark, Brightness.dark),
@@ -45,11 +49,19 @@ void main() {
     return vault;
   }
 
+  /// Pumps an already-unlocked session vault (the normal signed-in path).
+  Future<VaultController> pumpUnlocked(WidgetTester tester) async {
+    final vault = server.controller(crypto);
+    addTearDown(vault.dispose);
+    await vault.signedIn(password: _password, authSalt: fakeVaultSalt);
+    return pump(tester, controller: vault);
+  }
+
   /// [server] with a vault under [_password] holding a login and a folder.
-  Future<void> seed() async {
+  Future<void> seed({String? phrase}) async {
     final vault = server.controller(crypto);
     await vault.load();
-    await vault.setUp(_password);
+    await vault.setUp(_password, phrase: phrase ?? '');
     final work = await vault.save(const VaultItemData.folder('Work'));
     await vault.save(
       VaultItemData(
@@ -93,55 +105,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('a member sets up a vault with the login password', (
-    tester,
-  ) async {
+  testWidgets('signed-in vault opens straight to entries with no password '
+      'gate or Lock button (#6119)', (tester) async {
     setViewport(tester, const Size(1280, 800));
-    final vault = await pump(tester);
-    expect(find.text('Set up your vault'), findsOneWidget);
-    expect(
-      find.textContaining(
-        'Your Quark password is the one you sign in to Quark with.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Quark password'), findsOneWidget);
-    // The Quark re-confirms the password, so it is asked for once.
-    expect(find.byKey(const ValueKey('vault_password_confirm')), findsNothing);
+    await seed(phrase: 'apple-bread-cloud');
+    await pumpUnlocked(tester);
 
-    await submitPassword(tester, 'not my password');
-    expect(find.text(Errors.vaultNotLoginPassword), findsOneWidget);
-    expect(find.text('Set up your vault'), findsOneWidget);
-
-    await submitPassword(tester, _password);
-    expect(find.text('No logins yet'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-    // Stops the idle timer before the test's timer check.
-    vault.lock();
-  });
-
-  testWidgets('unlocks with the login password, not a wrong one', (
-    tester,
-  ) async {
-    setViewport(tester, const Size(1280, 800));
-    await seed();
-    final vault = await pump(tester);
-    expect(find.text('Your vault is locked'), findsOneWidget);
-    expect(
-      find.textContaining(
-        'Enter your Quark password, the one you sign in to Quark with.',
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Quark password'), findsOneWidget);
-
-    await submitPassword(tester, 'not it');
-    expect(find.text(Errors.vaultWrongPassword), findsOneWidget);
-
-    await submitPassword(tester, _password);
     expect(find.text('Bank of Somewhere'), findsOneWidget);
     expect(find.text('bank.example · ada@example.com'), findsOneWidget);
     expect(find.byKey(const ValueKey('vault_folder_all')), findsOneWidget);
+    expect(find.byKey(const ValueKey('vault_lock')), findsNothing);
+    expect(find.byKey(const ValueKey('vault_password_field')), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.enterText(
@@ -150,17 +124,52 @@ void main() {
     );
     await tester.pump();
     expect(find.text('No matching entries'), findsOneWidget);
-    vault.lock();
+  });
+
+  testWidgets('pre-existing session without cached key provisions a missing '
+      'vault via single session re-authentication prompt (#6119)', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1280, 800));
+    await pump(tester);
+
+    expect(find.byKey(const ValueKey('session_reauth_prompt')), findsOneWidget);
+    expect(find.text('Confirm your Quark password'), findsOneWidget);
+    expect(find.text('Set up your vault'), findsNothing);
+
+    await submitPassword(tester, 'not my password');
+    expect(find.text(Errors.incorrectPassword), findsOneWidget);
+    expect(find.text('Confirm your Quark password'), findsOneWidget);
+
+    await submitPassword(tester, _password);
+    expect(find.text('No logins yet'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pre-existing session without cached key unlocks an existing '
+      'vault via single session re-authentication prompt (#6119)', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1280, 800));
+    await seed();
+    await pump(tester);
+
+    expect(find.byKey(const ValueKey('session_reauth_prompt')), findsOneWidget);
+    expect(find.text('Confirm your Quark password'), findsOneWidget);
+
+    await submitPassword(tester, 'not it');
+    expect(find.text(Errors.vaultWrongPassword), findsOneWidget);
+
+    await submitPassword(tester, _password);
+    expect(find.text('Bank of Somewhere'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   for (final size in const [Size(360, 640), Size(1280, 800)]) {
-    testWidgets('adds, opens and deletes an entry, then locks at $size', (
-      tester,
-    ) async {
+    testWidgets('adds, opens and deletes an entry at $size', (tester) async {
       setViewport(tester, size);
       await seed();
-      final vault = await pump(tester);
-      await submitPassword(tester, _password);
+      final vault = await pumpUnlocked(tester);
 
       await tapBarAction(tester, 'vault_new_entry');
       await tester.enterText(
@@ -193,41 +202,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Bank of Somewhere'), findsNothing);
-
-      // Lock stays in the bar at every width, without scrolling (#3589).
-      await tester.tap(find.byKey(const ValueKey('vault_lock')));
-      await tester.pumpAndSettle();
-      expect(find.text('Your vault is locked'), findsOneWidget);
+      expect(find.byKey(const ValueKey('vault_lock')), findsNothing);
     });
   }
-
-  testWidgets('setup takes the recovery phrase for a phrase wrap', (
-    tester,
-  ) async {
-    setViewport(tester, const Size(1280, 800));
-    final vault = await pump(tester);
-    expect(
-      find.textContaining('lets a recovery keep this vault'),
-      findsOneWidget,
-    );
-
-    await tester.enterText(
-      find.byKey(const ValueKey('vault_password_phrase')),
-      'apple-bread',
-    );
-    await submitPassword(tester, _password);
-
-    expect(find.text('No logins yet'), findsOneWidget);
-    vault.lock();
-  });
 
   testWidgets('makes a folder, refuses a blank name, and deletes one', (
     tester,
   ) async {
     setViewport(tester, const Size(1280, 800));
     await seed();
-    final vault = await pump(tester);
-    await submitPassword(tester, _password);
+    final vault = await pumpUnlocked(tester);
 
     await tapBarAction(tester, 'vault_new_folder');
     await tester.enterText(
@@ -266,46 +250,104 @@ void main() {
     expect(find.byKey(ValueKey('vault_folder_${work.id}')), findsNothing);
     // Back to all, with the entry that was in Work still listed.
     expect(find.text('Bank of Somewhere'), findsOneWidget);
-    vault.lock();
   });
 
-  testWidgets('starting over deletes the vault after asking', (tester) async {
-    setViewport(tester, const Size(1280, 800));
-    await seed();
-    await pump(tester);
+  group('unopenable vault after phrase-less recovery (JN-VT-021)', () {
+    const recoveredPassword = 'new-recovered-login-password';
 
-    await tester.tap(find.byKey(const ValueKey('vault_password_secondary')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('vault_start_over_password_field')),
-      _password,
+    Future<VaultController> pumpUnopenable(WidgetTester tester) async {
+      await seed();
+      server.loginAuthKey = fakeLoginAuthKey(crypto, recoveredPassword);
+      final vault = server.controller(crypto);
+      addTearDown(vault.dispose);
+      await vault.signedIn(
+        password: recoveredPassword,
+        authSalt: fakeVaultSalt,
+      );
+      expect(vault.unopenableWithLoginPassword, isTrue);
+      return pump(tester, controller: vault);
+    }
+
+    testWidgets(
+      'shows missing-phrase notice and Start over immediately opens a '
+      'fresh empty vault without a second setup prompt',
+      (tester) async {
+        setViewport(tester, const Size(1280, 800));
+        await pumpUnopenable(tester);
+
+        expect(find.text('Recover or replace your vault'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('vault_locked_no_phrase_notice')),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('vault_password_secondary')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('vault_start_over_password_field')),
+          recoveredPassword,
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey('vault_start_over_confirm')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('No logins yet'), findsOneWidget);
+        expect(find.text('Set up your vault'), findsNothing);
+      },
     );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('vault_start_over_confirm')));
-    await tester.pumpAndSettle();
 
-    expect(find.text('Set up your vault'), findsOneWidget);
-  });
+    testWidgets(
+      'starting over with the wrong password shows an error (#3615)',
+      (tester) async {
+        setViewport(tester, const Size(1280, 800));
+        await pumpUnopenable(tester);
 
-  testWidgets('starting over with the wrong password shows an error (#3615)', (
-    tester,
-  ) async {
-    setViewport(tester, const Size(1280, 800));
-    await seed();
-    await pump(tester);
+        await tester.tap(
+          find.byKey(const ValueKey('vault_password_secondary')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('vault_start_over_password_field')),
+          'not the login password',
+        );
+        await tester.pump();
+        await tester.tap(
+          find.byKey(const ValueKey('vault_start_over_confirm')),
+        );
+        await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('vault_password_secondary')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('vault_start_over_password_field')),
-      'not the login password',
+        expect(find.text(Errors.incorrectPassword), findsOneWidget);
+        expect(find.byKey(const ValueKey('vault_unlock')), findsOneWidget);
+      },
     );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('vault_start_over_confirm')));
-    await tester.pumpAndSettle();
 
-    expect(find.text(Errors.incorrectPassword), findsOneWidget);
-    expect(find.byKey(const ValueKey('vault_unlock')), findsOneWidget);
+    testWidgets(
+      're-wraps and keeps entries when user knows previous password',
+      (tester) async {
+        setViewport(tester, const Size(1280, 800));
+        final vault = await pumpUnopenable(tester);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('vault_password_field')),
+          _password,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('vault_password_login')),
+          recoveredPassword,
+        );
+        final submit = find.byKey(const ValueKey('vault_password_submit'));
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+
+        expect(vault.status, VaultStatus.unlocked);
+        expect(find.text('Bank of Somewhere'), findsOneWidget);
+      },
+    );
   });
 
   testWidgets('a failed load offers a retry', (tester) async {
@@ -317,29 +359,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final (name, setUpVault) in <(String, Future<void> Function())>[
-    ('setup', () async {}),
-    ('unlock', seed),
-  ]) {
-    testLargeText('the $name view lays out and is accessible', (
-      tester,
-      _,
-    ) async {
-      await setUpVault();
-      await pump(tester);
+  testLargeText('the session re-auth view lays out and is accessible', (
+    tester,
+    _,
+  ) async {
+    await seed();
+    await pump(tester);
 
-      expect(tester.takeException(), isNull);
-      await expectTapTargetGuidelines(tester);
-    });
-  }
+    expect(tester.takeException(), isNull);
+    await expectTapTargetGuidelines(tester);
+  });
 
   testLargeText('the entry list and an entry lay out and are accessible', (
     tester,
     _,
   ) async {
     await seed();
-    final vault = await pump(tester);
-    await submitPassword(tester, _password);
+    final vault = await pumpUnlocked(tester);
     expect(tester.takeException(), isNull);
     await expectTapTargetGuidelines(tester);
 
@@ -353,12 +389,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     await expectTapTargetGuidelines(tester);
-
-    // Locking leaves the entry, and stops the idle timer before the test's
-    // timer check.
-    vault.lock();
-    await tester.pumpAndSettle();
-    expect(find.text('Your vault is locked'), findsOneWidget);
   });
 
   testLargeText('the error view lays out', (tester, _) async {
@@ -426,7 +456,6 @@ void main() {
 
       expect(vault.status, VaultStatus.unlocked);
       expect(find.text('No logins yet'), findsOneWidget);
-      vault.lock();
     },
   );
 
@@ -436,11 +465,10 @@ void main() {
     ) async {
       setViewport(tester, narrowViewport);
       await seed();
-      final vault = await pump(tester);
-      await submitPassword(tester, _password);
+      await pumpUnlocked(tester);
 
       expect(find.byType(VaultBarBottom), findsNothing);
-      expect(find.byKey(const ValueKey('vault_lock')), findsOneWidget);
+      expect(find.byKey(const ValueKey('vault_lock')), findsNothing);
       // Export moved to More.
       expect(find.byKey(const ValueKey('vault_export')), findsOneWidget);
       expect(find.byTooltip('More'), findsOneWidget);
@@ -460,14 +488,12 @@ void main() {
       expect(find.byKey(const ValueKey('vault_import')), findsOneWidget);
       expect(find.text('Export'), findsNothing);
       expect(tester.takeException(), isNull);
-      vault.lock();
     });
 
     testWidgets('a folder chip filters the list', (tester) async {
       setViewport(tester, narrowViewport);
       await seed();
-      final vault = await pump(tester);
-      await submitPassword(tester, _password);
+      final vault = await pumpUnlocked(tester);
       final home = await vault.save(const VaultItemData.folder('Home'));
       await tester.pumpAndSettle();
 
@@ -481,16 +507,14 @@ void main() {
       await tester.tap(find.byKey(ValueKey('vault_folder_${work.id}')));
       await tester.pumpAndSettle();
       expect(find.text('Bank of Somewhere'), findsOneWidget);
-      vault.lock();
     });
 
-    testWidgets('an entry row\'s menu copies, edits and deletes', (
+    testWidgets("an entry row's menu copies, edits and deletes", (
       tester,
     ) async {
       setViewport(tester, narrowViewport);
       await seed();
-      final vault = await pump(tester);
-      await submitPassword(tester, _password);
+      final vault = await pumpUnlocked(tester);
       final bank = vault.entries.single;
       final menu = find.byKey(ValueKey('vault_entry_menu_${bank.id}'));
       final copied = <String>[];
@@ -541,7 +565,6 @@ void main() {
       expect(server.items.containsKey(bank.id), isFalse);
       expect(find.text('Bank of Somewhere'), findsNothing);
       expect(tester.takeException(), isNull);
-      vault.lock();
     });
   });
 
@@ -550,34 +573,22 @@ void main() {
   ) async {
     setViewport(tester, wideViewport);
     await seed();
-    final vault = await pump(tester);
-    await submitPassword(tester, _password);
+    await pumpUnlocked(tester);
 
     expect(find.byType(VaultBarBottom), findsOneWidget);
     expect(find.byKey(const ValueKey('vault_create_fab')), findsNothing);
     expect(find.text('Export'), findsOneWidget);
-    vault.lock();
   });
 
-  group('recovery phrase backup prompt and locked warning (#3530)', () {
+  group('recovery phrase backup prompt (#3530)', () {
     for (final size in const [narrowViewport, wideViewport]) {
       testWidgets('banner shows only when phrase wrap is missing at $size', (
         tester,
       ) async {
         setViewport(tester, size);
         await seed();
-        final vault = await pump(tester);
-        // Locked notice mentions missing phrase backup when byPhrase is null.
-        expect(
-          find.byKey(const ValueKey('vault_locked_no_phrase_notice')),
-          findsOneWidget,
-        );
-        expect(
-          find.textContaining('No recovery phrase backup'),
-          findsOneWidget,
-        );
+        await pumpUnlocked(tester);
 
-        await submitPassword(tester, _password);
         expect(
           find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
           findsOneWidget,
@@ -613,33 +624,19 @@ void main() {
           findsNothing,
         );
         expect(tester.takeException(), isNull);
-        vault.lock();
       });
     }
 
-    testWidgets('hides banner and locked note when vault has phrase wrap', (
-      tester,
-    ) async {
+    testWidgets('hides banner when vault has phrase wrap', (tester) async {
       setViewport(tester, narrowViewport);
-      final setup = server.controller(crypto);
-      await setup.load();
-      await setup.setUp(_password, phrase: 'apple-bread-cloud');
-      setup.dispose();
+      await seed(phrase: 'apple-bread-cloud');
+      await pumpUnlocked(tester);
 
-      final vault = await pump(tester);
-      expect(
-        find.byKey(const ValueKey('vault_locked_no_phrase_notice')),
-        findsNothing,
-      );
-      expect(find.textContaining('No recovery phrase backup'), findsNothing);
-
-      await submitPassword(tester, _password);
       expect(
         find.byKey(const ValueKey('recovery_phrase_wrap_banner')),
         findsNothing,
       );
       expect(tester.takeException(), isNull);
-      vault.lock();
     });
   });
 
@@ -677,8 +674,7 @@ void main() {
         );
         setup.dispose();
 
-        final vault = await pump(tester);
-        await submitPassword(tester, _password);
+        final vault = await pumpUnlocked(tester);
 
         expect(find.byKey(ValueKey('vault_entry_passkey_$id')), findsOneWidget);
         await tester.tap(find.byKey(ValueKey('vault_entry_$id')));
@@ -716,7 +712,6 @@ void main() {
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
-        vault.lock();
       },
     );
   });

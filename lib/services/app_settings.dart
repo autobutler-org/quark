@@ -40,6 +40,7 @@ import 'package:quark/utils/pdf_margin_trim.dart';
 import 'package:quark/utils/photo_disk_cache_config.dart';
 import 'package:quark/utils/read_aloud_config.dart';
 import 'package:quark/utils/session_cookie.dart';
+import 'package:quark/utils/session_key_cache.dart';
 import 'package:quark/utils/sign_in_storage.dart';
 import 'package:quark_widgets/quark_widgets.dart'
     show
@@ -1234,6 +1235,9 @@ class AppSettings {
       } catch (_) {
         put(previous);
         rethrow;
+      }
+      if (token == null) {
+        await forgetSessionKeysForHost(host);
       }
     }
     sessionTokenNotifier.value = sessionToken;
@@ -2499,6 +2503,7 @@ class AppSettings {
       // drag the secure-storage plugin into the call.
       if (_sessionTokens.remove(_hostKey(_hosts[idx].hostAddress)) != null) {
         await _persistSessionTokens();
+        await forgetSessionKeysForHost(_hosts[idx].hostAddress);
         // The chat messages saved for search, any queued offline sends and
         // the chat kept for reading offline go too (#2429, #3702, #5430). Not
         // awaited: the removal must not wait on disk.

@@ -1,5 +1,6 @@
 // cspell:ignore rewrap
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:quark/models/account_keys.dart';
@@ -17,7 +18,8 @@ import 'package:quark/services/vault_integrity.dart';
 import 'package:quark/services/vault_integrity_pin_store.dart';
 import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/error_text.dart';
-import 'package:quark/utils/vault_config.dart';
+import 'package:quark/utils/session_cookie.dart';
+import 'package:quark/utils/session_key_cache.dart';
 import 'package:quark/utils/vault_export.dart';
 import 'package:quark/utils/vault_import.dart';
 import 'package:quark/utils/vault_import_summary.dart';
@@ -62,24 +64,35 @@ enum VaultStatus {
 /// ([AccountCrypto.encryptVaultItem]), and search, folder filtering and URL
 /// matching run over the decrypted items in memory.
 ///
-/// [lock] disposes the key and drops every decrypted item, and so does an
-/// idle [autoLockAfter], a sign-out, and the vault being deleted from
-/// another session. A `vault_changed` or `resync` event reads the vault
-/// again.
+/// [lock] disposes the key and drops every decrypted item, as does a sign-out
+/// or the vault being deleted from another session (#6119). While signed in,
+/// the unwrapped vault key is persisted in the platform's session key cache
+/// (`signInStorage` on native, WebCrypto-wrapped IndexedDB on web) so new tabs
+/// and restarts stay unlocked without extra password prompts. A
+/// `vault_changed` or `resync` event reads the vault again.
 ///
 /// Every collaborator is a parameter with a real default; tests pass fakes.
 class VaultController extends ChangeNotifier {
-  /// Builds a controller. [session] is followed so a sign-out or a switch of
-  /// Quark locks the vault; the app's [instance] passes the session token.
+  /// Builds a controller. [session] and [host] are followed so a sign-out or a
+  /// switch of Quark locks or switches the vault.
   VaultController({
     Future<AccountCrypto> Function()? loadCrypto,
     Future<WrappedVaultKey?> Function()? fetchKey,
+    Future<WrappedVaultKey?> Function({String? sessionToken})?
+    fetchKeyForSession,
     Future<void> Function(
       WrappedVaultKey key,
       String authKey, {
       String? recoveryKey,
     })?
     putKey,
+    Future<void> Function(
+      WrappedVaultKey key,
+      String authKey, {
+      String? recoveryKey,
+      String? sessionToken,
+    })?
+    putKeyForSession,
     Future<void> Function(String authKey)? deleteVault,
     Future<void> Function(WrappedVaultKey key, String authKey)? replaceVaultKey,
     Future<List<VaultCiphertext>> Function()? listItems,
@@ -100,15 +113,34 @@ class VaultController extends ChangeNotifier {
     VaultBiometricKeystore? biometricKeystore,
     VaultAutofillCacheStore? autofillCacheStore,
     VaultAutofillAppLinksStore? autofillAppLinksStore,
+    Future<String?> Function(String key)? readCache,
+    Future<void> Function(String key, String value)? writeCache,
+    Future<void> Function(String key)? deleteCache,
+    String? Function()? activeHost,
+    String? Function()? activeUsername,
+    bool persist = true,
     String? Function()? accountKey,
     bool Function()? isSignedIn,
     Stream<FileEvent>? events,
     Listenable? session,
+    Listenable? host,
     this.kdfParams = KdfParams.standard,
-    this.autoLockAfter = VaultConfig.autoLockAfter,
   }) : _loadCrypto = loadCrypto ?? AccountCrypto.load,
-       _fetchKey = fetchKey ?? VaultService.fetchKey,
-       _putKey = putKey ?? VaultService.putKey,
+       _fetchKey =
+           fetchKeyForSession ??
+           (fetchKey != null
+               ? ({String? sessionToken}) => fetchKey()
+               : VaultService.fetchKey),
+       _putKey =
+           putKeyForSession ??
+           (putKey != null
+               ? (
+                   WrappedVaultKey key,
+                   String authKey, {
+                   String? recoveryKey,
+                   String? sessionToken,
+                 }) => putKey(key, authKey, recoveryKey: recoveryKey)
+               : VaultService.putKey),
        _deleteVault = deleteVault ?? VaultService.deleteVault,
        _replaceVaultKey = replaceVaultKey ?? AuthService.replaceVaultKeyWrap,
        _listItems = listItems ?? VaultService.listItems,
@@ -125,6 +157,13 @@ class VaultController extends ChangeNotifier {
        _autofillCacheStore = autofillCacheStore ?? vaultAutofillCacheStore,
        _autofillAppLinksStore =
            autofillAppLinksStore ?? vaultAutofillAppLinksStore,
+       _readCache = readCache ?? readSessionKeyCache,
+       _writeCache = writeCache ?? writeSessionKeyCache,
+       _deleteCache = deleteCache ?? deleteSessionKeyCache,
+       _activeHost = activeHost ?? (() => AppSettings.instance.activeHost),
+       _activeUsername =
+           activeUsername ?? (() => AppSettings.instance.username),
+       _persist = persist,
        _accountKey = accountKey ?? _currentAccountKey,
        _isSignedIn =
            isSignedIn ??
@@ -132,21 +171,25 @@ class VaultController extends ChangeNotifier {
                ? () => session.value != null
                : () => AppSettings.instance.sessionToken != null),
        _eventStream = events,
-       _session = session {
+       _session = session,
+       _host = host {
     _session?.addListener(_onSessionChanged);
+    _host?.addListener(_onSessionChanged);
   }
 
-  /// The app's controller: the vault stays open across pages until it locks.
+  /// The app's controller: the vault stays open for the signed-in session.
   static final VaultController instance = VaultController(
     session: AppSettings.instance.sessionTokenNotifier,
+    host: AppSettings.instance.activeHostNotifier,
   );
 
   final Future<AccountCrypto> Function() _loadCrypto;
-  final Future<WrappedVaultKey?> Function() _fetchKey;
+  final Future<WrappedVaultKey?> Function({String? sessionToken}) _fetchKey;
   final Future<void> Function(
     WrappedVaultKey key,
     String authKey, {
     String? recoveryKey,
+    String? sessionToken,
   })
   _putKey;
   final Future<void> Function(String authKey) _deleteVault;
@@ -174,26 +217,34 @@ class VaultController extends ChangeNotifier {
   final VaultBiometricKeystore _biometricKeystore;
   final VaultAutofillCacheStore _autofillCacheStore;
   final VaultAutofillAppLinksStore _autofillAppLinksStore;
+  final Future<String?> Function(String key) _readCache;
+  final Future<void> Function(String key, String value) _writeCache;
+  final Future<void> Function(String key) _deleteCache;
+  final String? Function() _activeHost;
+  final String? Function() _activeUsername;
+  final bool _persist;
   final String? Function() _accountKey;
   final bool Function() _isSignedIn;
   final Stream<FileEvent>? _eventStream;
   final Listenable? _session;
+  final Listenable? _host;
 
   /// The Argon2id cost a new vault key's wrap is derived with.
   final KdfParams kdfParams;
 
-  /// How long the vault stays open without [touch] before it locks.
-  final Duration autoLockAfter;
-
   AccountCrypto? _crypto;
   StreamSubscription<FileEvent>? _events;
-  Timer? _autoLock;
   bool _checked = false;
   WrappedVaultKey? _stored;
 
   /// A copy of the account's auth salt from the last [load] or [setUp].
   Uint8List? _accountSalt;
   SecureKey? _key;
+  String? _keyHost;
+  String? _keySessionToken;
+  bool _keyPendingSignIn = false;
+  bool _keyFromCache = false;
+  bool _unopenableWithLoginPassword = false;
   List<VaultItem> _items = const [];
   Object? _error;
   bool _busy = false;
@@ -207,7 +258,6 @@ class VaultController extends ChangeNotifier {
   bool _biometricOfferDismissed = false;
   Object? _biometricNotice;
   bool _shouldAutoPromptBiometric = false;
-  bool _lockedManually = false;
   int _autofillRevision = 0;
   VaultIntegrityAlert? _integrityAlert;
   bool _integrityBusy = false;
@@ -314,6 +364,41 @@ class VaultController extends ChangeNotifier {
   /// Calm inline feedback for a failed biometric check or enable attempt,
   /// rendered through `Errors.message`. Null when none.
   Object? get biometricNotice => _biometricNotice;
+
+  /// Whether the stored vault key could not be opened by the current login
+  /// password — such as a vault left behind after an account recovery without
+  /// a recovery-phrase wrap (JN-VT-021, #3530, #6119).
+  bool get unopenableWithLoginPassword =>
+      _stored != null &&
+      !opensWithBackupPassword &&
+      _unopenableWithLoginPassword;
+
+  /// Whether this session lacks a cached vault key for an account whose vault
+  /// should open (or be provisioned) with the current login password (#6119).
+  bool get needsSessionReauth =>
+      (status == VaultStatus.noVault || status == VaultStatus.locked) &&
+      !opensWithBackupPassword &&
+      !unopenableWithLoginPassword;
+
+  /// Records that the stored vault key could not be opened by the current
+  /// login password (#6119).
+  void markUnopenableWithLoginPassword() {
+    if (_unopenableWithLoginPassword) return;
+    _unopenableWithLoginPassword = true;
+    notifyListeners();
+  }
+
+  /// Records that the stored vault key now carries a recovery-phrase wrap
+  /// (#3530).
+  void markPhraseWrapped(WrappedVaultKey? updated) {
+    if (updated != null) {
+      _stored = updated;
+      notifyListeners();
+    }
+  }
+
+  /// Restores any cached session vault key on app startup (#6119).
+  Future<void> start() => _restoreFromCache();
 
   /// Whether the stored vault key has no recovery-phrase wrap (#3530).
   bool get missingPhraseWrap => _stored != null && _stored!.byPhrase == null;
@@ -642,13 +727,16 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Reads the account's vault key and, while unlocked, every item again. A
-  /// vault deleted from another session locks this one and clears any cached
-  /// biometric key (#3595).
+  /// vault deleted from another session clears any cached session or biometric
+  /// key (#3595, #6119).
   Future<void> load() async {
     _events ??= (_eventStream ?? EventsService.instance.events).listen(
       _onEvent,
     );
     try {
+      if (_key == null && _persist) {
+        await _restoreFromCache(notify: false);
+      }
       final stored = await _fetchKey();
       // An account with no vault does not need the salt. setUp asks for it,
       // and a salt the Quark will not give must not turn "set up your vault"
@@ -665,7 +753,9 @@ class VaultController extends ChangeNotifier {
       _biometricAvailable = available;
       _checked = true;
       if (stored == null) {
+        _unopenableWithLoginPassword = false;
         _forget();
+        await _deleteCachedSessionKey();
         _biometricEnabled = false;
         _shouldAutoPromptBiometric = false;
         if (accountKey != null) {
@@ -674,11 +764,31 @@ class VaultController extends ChangeNotifier {
       } else {
         _biometricEnabled =
             accountKey != null && await _biometricKeystore.hasKey(accountKey);
-        if (_key != null) {
-          await _fetchItems();
-          await _pruneMismatchedBiometricKey(accountKey);
-          await syncPendingAndroidAppLinks();
-        } else if (canUnlockWithBiometrics && !_lockedManually) {
+        if (opensWithBackupPassword) {
+          _unopenableWithLoginPassword = false;
+          if (_key != null) {
+            _forget();
+            await _deleteCachedSessionKey();
+          }
+        } else if (_key != null) {
+          final wasFromCache = _keyFromCache;
+          final counts = await _fetchItems();
+          if (wasFromCache &&
+              _error == null &&
+              counts.supportedCount > 0 &&
+              counts.decryptedCount == 0) {
+            // The vault was replaced from another device (#3706, #6119).
+            _forget();
+            await _deleteCachedSessionKey();
+            if (accountKey != null) {
+              await _clearBiometricKey(accountKey);
+            }
+            _biometricEnabled = false;
+          } else {
+            await _pruneMismatchedBiometricKey(accountKey);
+            await syncPendingAndroidAppLinks();
+          }
+        } else if (canUnlockWithBiometrics) {
           _shouldAutoPromptBiometric = true;
         }
       }
@@ -687,6 +797,228 @@ class VaultController extends ChangeNotifier {
       _error = e;
     }
     notifyListeners();
+  }
+
+  static bool _matchesStandardDerived(
+    AuthKeys? derivedKeys,
+    Uint8List? targetSalt,
+    Uint8List? authSalt,
+    KdfParams params,
+  ) =>
+      derivedKeys != null &&
+      targetSalt != null &&
+      authSalt != null &&
+      listEquals(targetSalt, authSalt) &&
+      params.opsLimit == KdfParams.standard.opsLimit &&
+      params.memLimit == KdfParams.standard.memLimit;
+
+  /// Unwraps the account's stored vault key during sign-in or session
+  /// re-authentication, or provisions and uploads a new one when the account
+  /// has none yet, reusing [derivedKeys] so Argon2id runs once (#6119).
+  ///
+  /// When [phraseKeys] is provided, wraps the vault key under the phrase as
+  /// well and returns the resulting [WrappedVaultKey]. When [deferPut] is true
+  /// (during recovery-phrase rotation), the caller commits the returned key via
+  /// `PUT /auth/recovery-key` in one transaction instead of `PUT /vault/key`.
+  Future<WrappedVaultKey?> signedIn({
+    required String password,
+    AuthKeys? derivedKeys,
+    AuthKeys? phraseKeys,
+    String? sessionToken,
+    Uint8List? authSalt,
+    String? username,
+    bool deferPut = false,
+    bool allowUnrecoverable = true,
+  }) async {
+    final crypto = await _cryptoLoaded();
+    final stored = await _fetchKey(sessionToken: sessionToken);
+    final salt = authSalt != null
+        ? Uint8List.fromList(authSalt)
+        : Uint8List.fromList(await _authSalt());
+
+    if (stored == null) {
+      final key = crypto.generateVaultKey();
+      final reuseDerived = _matchesStandardDerived(
+        derivedKeys,
+        salt,
+        authSalt,
+        kdfParams,
+      );
+      final pwKeys = reuseDerived
+          ? derivedKeys!
+          : crypto.deriveAuthKeys(password, salt, kdfParams);
+      final WrappedVaultKey wrapped;
+      final String authKey;
+      try {
+        authKey = pwKeys.authKey;
+        wrapped = WrappedVaultKey(
+          byPassword: crypto.wrapVaultKey(key, pwKeys.vaultWrapKey, salt),
+          byPhrase: phraseKeys == null
+              ? null
+              : crypto.wrapVaultKey(key, phraseKeys.vaultWrapKey, salt),
+          kdfParams: phraseKeys == null
+              ? kdfParams.split
+              : kdfParams.phraseSplit,
+        );
+      } catch (_) {
+        if (!reuseDerived) pwKeys.dispose();
+        key.dispose();
+        rethrow;
+      }
+      if (!reuseDerived) pwKeys.dispose();
+
+      if (!deferPut) {
+        try {
+          await _putKey(
+            wrapped,
+            authKey,
+            recoveryKey: phraseKeys?.authKey,
+            sessionToken: sessionToken,
+          );
+        } on ApiException catch (e) {
+          key.dispose();
+          if (e.statusCode == 403) {
+            throw const MessageException(Errors.incorrectPassword);
+          }
+          if (e.statusCode == 409) {
+            return signedIn(
+              password: password,
+              derivedKeys: derivedKeys,
+              phraseKeys: phraseKeys,
+              sessionToken: sessionToken,
+              authSalt: salt,
+              username: username,
+              deferPut: deferPut,
+              allowUnrecoverable: allowUnrecoverable,
+            );
+          }
+          rethrow;
+        } catch (_) {
+          key.dispose();
+          rethrow;
+        }
+      }
+
+      _stored = wrapped;
+      _accountSalt = salt;
+      _unopenableWithLoginPassword = false;
+      _checked = true;
+      _error = null;
+      _formError = null;
+      _biometricNotice = null;
+      _shouldAutoPromptBiometric = false;
+      _integrityAlert = null;
+      _unopenableCount = 0;
+      _manifestCounter = 0;
+      _rawItemsById = const {};
+      _autofillRevision++;
+      await _adoptAndPersist(
+        key,
+        const [],
+        username: username,
+        sessionToken: sessionToken,
+      );
+      notifyListeners();
+      return phraseKeys == null ? null : wrapped;
+    }
+
+    if (!listEquals(stored.byPassword.salt, salt)) {
+      // Restored vault: requires its backup password to re-wrap (#3664).
+      _forget();
+      await _deleteCachedSessionKey();
+      _stored = stored;
+      _accountSalt = salt;
+      _unopenableWithLoginPassword = false;
+      _checked = true;
+      _error = null;
+      notifyListeners();
+      return null;
+    }
+
+    final reuseOpen = _matchesStandardDerived(
+      derivedKeys,
+      stored.byPassword.salt,
+      authSalt,
+      stored.kdfParams,
+    );
+    final openKeys = reuseOpen
+        ? derivedKeys!
+        : crypto.deriveAuthKeys(
+            password,
+            stored.byPassword.salt,
+            stored.kdfParams,
+          );
+    final SecureKey key;
+    try {
+      key = crypto.unwrapVaultKey(
+        stored.byPassword,
+        openKeys.vaultWrapKey,
+        wrongSecret: Errors.vaultWrongPassword,
+      );
+    } on MessageException {
+      if (!allowUnrecoverable) rethrow;
+      _forget();
+      await _deleteCachedSessionKey();
+      _stored = stored;
+      _accountSalt = salt;
+      _unopenableWithLoginPassword = true;
+      _checked = true;
+      _error = null;
+      notifyListeners();
+      return null;
+    } finally {
+      if (!reuseOpen) openKeys.dispose();
+    }
+
+    WrappedVaultKey current = stored;
+    WrappedVaultKey? rewrapped;
+    if (phraseKeys != null) {
+      final reuseWrap = _matchesStandardDerived(
+        derivedKeys,
+        salt,
+        authSalt,
+        kdfParams,
+      );
+      final wrapKeys = reuseWrap
+          ? derivedKeys!
+          : crypto.deriveAuthKeys(password, salt, kdfParams);
+      try {
+        rewrapped = WrappedVaultKey(
+          byPassword: crypto.wrapVaultKey(key, wrapKeys.vaultWrapKey, salt),
+          byPhrase: crypto.wrapVaultKey(key, phraseKeys.vaultWrapKey, salt),
+          kdfParams: kdfParams.phraseSplit,
+        );
+        current = rewrapped;
+      } finally {
+        if (!reuseWrap) wrapKeys.dispose();
+      }
+    }
+
+    _stored = current;
+    _accountSalt = salt;
+    _unopenableWithLoginPassword = false;
+    _checked = true;
+    _error = null;
+    _formError = null;
+    _biometricNotice = null;
+    _shouldAutoPromptBiometric = false;
+    await _adoptAndPersist(
+      key,
+      const [],
+      username: username,
+      sessionToken: sessionToken,
+    );
+    if (_events != null) {
+      try {
+        await _fetchItems();
+        await _pruneMismatchedBiometricKey(_accountKey());
+        await syncPendingAndroidAppLinks();
+      } catch (e) {
+        _error = e;
+      }
+    }
+    notifyListeners();
+    return rewrapped;
   }
 
   /// Makes the account's vault: a new random key wrapped under [password],
@@ -757,14 +1089,14 @@ class VaultController extends ChangeNotifier {
         _biometricEnabled = false;
         _biometricOfferDismissed = false;
         _biometricNotice = null;
-        _lockedManually = false;
         _shouldAutoPromptBiometric = false;
+        _unopenableWithLoginPassword = false;
         _integrityAlert = null;
         _unopenableCount = 0;
         _manifestCounter = 0;
         _rawItemsById = const {};
         _autofillRevision++;
-        _adopt(key, const []);
+        await _adoptAndPersist(key, const []);
       });
 
   /// Opens the vault with [password].
@@ -785,7 +1117,8 @@ class VaultController extends ChangeNotifier {
         final crypto = await _cryptoLoaded();
         final accountSalt = _accountSalt;
         if (accountSalt != null &&
-            !listEquals(stored.byPassword.salt, accountSalt)) {
+            (!listEquals(stored.byPassword.salt, accountSalt) ||
+                (_unopenableWithLoginPassword && loginPassword.isNotEmpty))) {
           await _unlockRestored(
             crypto,
             stored,
@@ -810,7 +1143,7 @@ class VaultController extends ChangeNotifier {
         } finally {
           keys.dispose();
         }
-        _lockedManually = false;
+        _unopenableWithLoginPassword = false;
         _shouldAutoPromptBiometric = false;
         _biometricNotice = null;
         _biometricOfferDismissed = false;
@@ -886,7 +1219,6 @@ class VaultController extends ChangeNotifier {
             _formError = const MessageException(Errors.vaultBiometricStale);
             return false;
           }
-          _lockedManually = false;
           final counts = await _finishUnlock(key);
           // If the server holds items in our layout and none decrypt under
           // the cached key, the vault was replaced from another session
@@ -895,6 +1227,7 @@ class VaultController extends ChangeNotifier {
               counts.supportedCount > 0 &&
               counts.decryptedCount == 0) {
             _forget();
+            await _deleteCachedSessionKey();
             await _clearBiometricKey(accountKey);
             _biometricEnabled = false;
             _formError = const MessageException(Errors.vaultBiometricStale);
@@ -1014,34 +1347,45 @@ class VaultController extends ChangeNotifier {
   /// biometric-protected keystore entry until the user turns biometric unlock
   /// off or signs out (#3706).
   void lock() {
-    _lockedManually = true;
     _shouldAutoPromptBiometric = false;
     _biometricNotice = null;
     _forget();
     notifyListeners();
   }
 
-  /// Deletes the vault, its key and every item, so the account can set up a
-  /// new one: the way out for a vault nothing opens any more.
-  ///
-  /// [password] is the login password, which the user knows even when it no
-  /// longer opens the vault: after a recovery it is the new one. The Quark
-  /// re-confirms its auth key, from [AccountCrypto.deriveAuthKeys] as in
-  /// [setUp], before it deletes anything (#3615). A 403 throws a
-  /// [MessageException] carrying [Errors.incorrectPassword], and the vault
-  /// is left as it was.
+  /// Deletes the vault, its key and every item, and immediately provisions and
+  /// unlocks a fresh vault under [password], the login password (#3615, #6119):
+  /// the way out for a vault nothing opens any more, without dropping onto a
+  /// second password form.
   Future<void> startOver(String password) async {
     final crypto = await _cryptoLoaded();
-    final keys = crypto.deriveAuthKeys(password, await _authSalt(), kdfParams);
-    keys.dispose();
+    final salt = Uint8List.fromList(await _authSalt());
+    final keys = crypto.deriveAuthKeys(password, salt, kdfParams);
+    SecureKey? freshKey;
     try {
-      await _deleteVault(keys.authKey);
-    } on ApiException catch (e) {
-      if (e.statusCode == 403) {
-        throw const MessageException(Errors.incorrectPassword);
+      try {
+        await _deleteVault(keys.authKey);
+      } on ApiException catch (e) {
+        if (e.statusCode == 403) {
+          throw const MessageException(Errors.incorrectPassword);
+        }
+        rethrow;
       }
+      freshKey = crypto.generateVaultKey();
+      final freshWrapped = WrappedVaultKey(
+        byPassword: crypto.wrapVaultKey(freshKey, keys.vaultWrapKey, salt),
+        byPhrase: null,
+        kdfParams: kdfParams.split,
+      );
+      await _putKey(freshWrapped, keys.authKey);
+      _stored = freshWrapped;
+    } catch (_) {
+      freshKey?.dispose();
       rethrow;
+    } finally {
+      keys.dispose();
     }
+    final openedKey = freshKey;
     _forget();
     final accountKey = _accountKey() ?? _lastAccountKey;
     if (accountKey != null) {
@@ -1052,15 +1396,17 @@ class VaultController extends ChangeNotifier {
     _biometricOfferDismissed = false;
     _biometricNotice = null;
     _shouldAutoPromptBiometric = false;
-    _lockedManually = false;
+    _unopenableWithLoginPassword = false;
     _integrityAlert = null;
     _integrityBusy = false;
     _unopenableCount = 0;
     _manifestCounter = 0;
     _rawItemsById = const {};
-    _stored = null;
+    _accountSalt = salt;
+    _checked = true;
     _formError = null;
     _autofillRevision++;
+    await _adoptAndPersist(openedKey, const []);
     notifyListeners();
   }
 
@@ -1123,30 +1469,21 @@ class VaultController extends ChangeNotifier {
       }
       _integrityAlert = null;
       _autofillRevision++;
-      touch();
     } finally {
       _integrityBusy = false;
       notifyListeners();
     }
   }
 
-  /// Restarts the idle timer: the user is still at the vault.
-  void touch() {
-    _autoLock?.cancel();
-    if (_key != null) _autoLock = Timer(autoLockAfter, lock);
-  }
-
   /// Filters the entries to those holding [text].
   void search(String text) {
     _query = text;
-    touch();
     notifyListeners();
   }
 
   /// Filters the entries to folder [id], or all for null.
   void filterFolder(int? id) {
     _folderId = id;
-    touch();
     notifyListeners();
   }
 
@@ -1173,7 +1510,6 @@ class VaultController extends ChangeNotifier {
         VaultItem(id: savedId, data: data, etag: saved.etag),
       ];
       _autofillRevision++;
-      touch();
       notifyListeners();
       return savedId;
     }
@@ -1211,7 +1547,6 @@ class VaultController extends ChangeNotifier {
       ];
       if (_folderId == id) _folderId = null;
       _autofillRevision++;
-      touch();
       notifyListeners();
       return;
     }
@@ -1229,14 +1564,12 @@ class VaultController extends ChangeNotifier {
     if (crypto == null || _key == null) {
       throw const MessageException(Errors.vaultLocked);
     }
-    touch();
     return generatePassword(crypto.randomString, options);
   }
 
   /// Every entry in the clear, as [format].
   String export(VaultExportFormat format) {
     _requireKey();
-    touch();
     return vaultExport(_items, format);
   }
 
@@ -1403,6 +1736,7 @@ class VaultController extends ChangeNotifier {
   @override
   void dispose() {
     _session?.removeListener(_onSessionChanged);
+    _host?.removeListener(_onSessionChanged);
     _events?.cancel();
     _forget();
     super.dispose();
@@ -1519,13 +1853,11 @@ class VaultController extends ChangeNotifier {
               candidatePin: nextPin,
             );
             _autofillRevision++;
-            touch();
             notifyListeners();
             rethrow;
           }
         }
         _autofillRevision++;
-        touch();
         notifyListeners();
         return;
       } on VaultCommitConflictException {
@@ -1625,7 +1957,9 @@ class VaultController extends ChangeNotifier {
     }
     if (state == null) {
       _stored = null;
+      _unopenableWithLoginPassword = false;
       _forget();
+      await _deleteCachedSessionKey();
       return (supportedCount: 0, decryptedCount: 0);
     }
 
@@ -1794,19 +2128,118 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  void _adopt(SecureKey key, List<VaultItem> items) {
+  String? _currentSessionToken() {
+    final listenable = _session;
+    if (listenable is ValueListenable<String?>) return listenable.value;
+    return AppSettings.instance.sessionToken;
+  }
+
+  Future<void> _adoptAndPersist(
+    SecureKey key,
+    List<VaultItem> items, {
+    String? username,
+    String? sessionToken,
+    bool fromCache = false,
+  }) async {
     _key?.dispose();
     _key = key;
+    _keyHost = _activeHost();
+    final effectiveUsername = username ?? _activeUsername();
+    _keyPendingSignIn = sessionToken != null && !_isSignedIn();
+    _keySessionToken = sessionToken ?? _currentSessionToken();
+    _keyFromCache = fromCache;
     _items = items;
     _error = null;
-    touch();
+
+    final host = _keyHost;
+    if (_persist && !fromCache && host != null) {
+      Uint8List? rawBytes;
+      try {
+        rawBytes = key.extractBytes();
+        final payload = jsonEncode({
+          'key': base64Encode(rawBytes),
+          'username': ?effectiveUsername,
+        });
+        await _writeCache(vaultSessionCacheKey(host), payload);
+      } catch (e) {
+        debugPrint(
+          '[vault_controller.dart] session key cache write failed: $e',
+        );
+      } finally {
+        rawBytes?.fillRange(0, rawBytes.length, 0);
+      }
+    }
+  }
+
+  Future<void> _restoreFromCache({bool notify = true}) async {
+    final host = _activeHost();
+    if (!_persist || host == null || !_isSignedIn()) return;
+    bool moved() => _activeHost() != host || !_isSignedIn();
+    final cacheKey = vaultSessionCacheKey(host);
+    final raw = await _readCache(cacheKey);
+    if (raw == null || moved() || _key != null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      String? encodedKey;
+      String? cachedUsername;
+      if (decoded is Map) {
+        encodedKey = decoded['key'] is String ? decoded['key'] as String : null;
+        cachedUsername = decoded['username'] is String
+            ? decoded['username'] as String
+            : null;
+      } else if (decoded is String) {
+        encodedKey = decoded;
+      }
+      if (encodedKey == null || encodedKey.isEmpty) {
+        await _deleteCache(cacheKey);
+        return;
+      }
+      final currentUsername = _activeUsername();
+      if (cachedUsername != null &&
+          currentUsername != null &&
+          cachedUsername != currentUsername) {
+        await _deleteCache(cacheKey);
+        return;
+      }
+      final crypto = await _cryptoLoaded();
+      if (moved() || _key != null) return;
+      final rawBytes = base64Decode(encodedKey);
+      final SecureKey imported;
+      try {
+        imported = crypto.importVaultKey(rawBytes);
+      } finally {
+        rawBytes.fillRange(0, rawBytes.length, 0);
+      }
+      _key = imported;
+      _keyHost = host;
+      _keyPendingSignIn = false;
+      _keySessionToken = _currentSessionToken();
+      _keyFromCache = true;
+      if (notify) notifyListeners();
+    } catch (e) {
+      debugPrint('[vault_controller.dart] cached vault key unreadable: $e');
+      await _deleteCache(cacheKey);
+    }
+  }
+
+  Future<void> _deleteCachedSessionKey({String? host}) async {
+    if (!_persist) return;
+    final target = host ?? _keyHost ?? _activeHost();
+    if (target == null) return;
+    try {
+      await _deleteCache(vaultSessionCacheKey(target));
+    } catch (e) {
+      debugPrint('[vault_controller.dart] session key cache delete failed: $e');
+    }
   }
 
   void _forget() {
-    _autoLock?.cancel();
-    _autoLock = null;
     _key?.dispose();
     _key = null;
+    _keyHost = null;
+    _keySessionToken = null;
+    _keyPendingSignIn = false;
+    _keyFromCache = false;
     _items = const [];
     _rawItemsById = const {};
     _integrityAlert = null;
@@ -1836,16 +2269,38 @@ class VaultController extends ChangeNotifier {
   }
 
   void _onSessionChanged() {
+    final signedIn = _isSignedIn();
+    final currentHost = _activeHost();
+    final currentToken = _currentSessionToken();
+    if (signedIn && _key != null && _keyHost == currentHost) {
+      if (_keyPendingSignIn &&
+          (currentToken == _keySessionToken ||
+              currentToken == cookieSessionMarker)) {
+        _keyPendingSignIn = false;
+        _keySessionToken = currentToken;
+        return;
+      }
+      if (!_keyPendingSignIn &&
+          currentToken != null &&
+          currentToken == _keySessionToken) {
+        return;
+      }
+    }
+
+    final previousHost = _keyHost;
     final previousKey = _lastAccountKey;
     final currentKey = _accountKey();
-    final signedIn = _isSignedIn();
     if (previousKey != null && (!signedIn || currentKey != previousKey)) {
       unawaited(_clearBiometricKey(previousKey));
+    }
+    if (!signedIn) {
+      unawaited(_deleteCachedSessionKey(host: previousHost ?? currentHost));
     }
     _forget();
     _checked = false;
     _stored = null;
     _accountSalt = null;
+    _unopenableWithLoginPassword = false;
     _error = null;
     _formError = null;
     _lastAccountKey = null;
@@ -1855,8 +2310,10 @@ class VaultController extends ChangeNotifier {
     _biometricOfferDismissed = false;
     _biometricNotice = null;
     _shouldAutoPromptBiometric = false;
-    _lockedManually = false;
     notifyListeners();
+    if (signedIn) {
+      unawaited(_restoreFromCache());
+    }
   }
 
   Future<void> _clearBiometricKey(String accountKey) async {
@@ -1951,7 +2408,7 @@ class VaultController extends ChangeNotifier {
         rethrow;
       }
       _stored = wrapped.wrapped;
-      _lockedManually = false;
+      _unopenableWithLoginPassword = false;
       _shouldAutoPromptBiometric = false;
       _biometricNotice = null;
       _biometricOfferDismissed = false;
@@ -2003,12 +2460,13 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  /// Takes ownership of [key] and reads the items, as [unlock] does once the
-  /// key is open. A failed read is [error]; the vault stays open.
+  /// Takes ownership of [key], caches it for the session, and reads the items,
+  /// as [unlock] does once the key is open. A failed read is [error]; the
+  /// vault stays open.
   Future<({int supportedCount, int decryptedCount})> _finishUnlock(
     SecureKey key,
   ) async {
-    _adopt(key, const []);
+    await _adoptAndPersist(key, const []);
     try {
       final counts = await _fetchItems();
       await syncPendingAndroidAppLinks();
