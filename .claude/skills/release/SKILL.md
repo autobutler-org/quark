@@ -29,8 +29,8 @@ keeping curated release notes in place before the mobile store jobs read them.
 
 3. Choose the next version in `vX.Y.Z` format (`release.yml` rejects anything that does not
    match `^v[0-9]+\.[0-9]+\.[0-9]+$` and does not auto-increment versions):
-   - **Patch (`v0.X.Y+1`)** for bug or security fixes only.
-   - **Minor (`v0.X+1.0`)** when user-visible features are included.
+   - **Every release is a patch bump (`v0.X.Y+1`)**, whether it carries features or fixes.
+   - Never bump the minor or major version unless the maintainer names that version number.
    - Confirm the target version with the maintainer before creating the release unless they
      already named it explicitly.
 
