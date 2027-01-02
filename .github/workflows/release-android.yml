@@ -127,6 +127,13 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      # Install Flutter's pinned NDK and point ANDROID_NDK_HOME at it before
+      # Dart build hooks run: GitHub's ubuntu-latest image exports
+      # ANDROID_NDK_HOME to a preinstalled older NDK, which flutter_tools
+      # prefers over the NDK Gradle requests.
+      - name: Install Android NDK
+        run: bash scripts/ci-android-ndk.bash
+
       - name: Prepare code signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

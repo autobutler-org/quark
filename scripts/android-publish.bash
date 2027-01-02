@@ -121,6 +121,12 @@ else
             "It would install from Play and then refuse to launch." \
             "Rebuild with 'make build/frontend/android/aab'."
     fi
+
+    if ! page_err="$("${SCRIPT_DIR}/check-android-page-size.bash" "${AAB}" 2>&1)"; then
+        play_die "'${AAB}' failed the 16 KB memory page size check:" \
+            "${page_err}" \
+            "Rebuild with 'make build/frontend/android/aab'."
+    fi
 fi
 
 PACKAGE_NAME="$(play_read_package_name "${REPO_ROOT}")"

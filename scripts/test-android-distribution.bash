@@ -8,7 +8,7 @@
 #
 # Uses a local Python mock Play Developer API + OAuth2 token server and real
 # keytool/jarsigner-signed ZIP fixtures, so nothing touches the network.
-# cspell:words bundletool DEVNULL digestalg drawables fdroid fdroidrepos fdroidserver genrsa getcwd getsize gson hashlib hexdigest IMODE isdigit isfile jarsigner keydname keystorepass Lcom libpairipcore licensecheck listdir mdpi noprompt pairip PKCS rawfile removeprefix repo_keyalias rfile sigalg storetype testpass urllib urlparse urlsafe wfile writestr
+# cspell:words armeabi bundletool DEVNULL digestalg drawables fdroid fdroidrepos fdroidserver genrsa getcwd getsize gson hashlib hexdigest IMODE isdigit isfile jarsigner keydname keystorepass Lcom libpairipcore licensecheck listdir mdpi noprompt pairip PKCS rawfile removeprefix repo_keyalias rfile sdkmanager sigalg storetype testpass tsnetbridge urllib urlparse urlsafe wfile writestr
 
 set -euo pipefail
 
@@ -18,6 +18,8 @@ DOWNLOAD_SCRIPT="${REPO_ROOT}/scripts/android-download-play-apk.bash"
 PUBLISH_SCRIPT="${REPO_ROOT}/scripts/android-publish.bash"
 FDROID_SCRIPT="${REPO_ROOT}/scripts/android-publish-fdroid-repo.bash"
 FOSS_SCRIPT="${REPO_ROOT}/scripts/check-android-foss.bash"
+PAGE_SIZE_SCRIPT="${REPO_ROOT}/scripts/check-android-page-size.bash"
+CI_NDK_SCRIPT="${REPO_ROOT}/scripts/ci-android-ndk.bash"
 
 for cmd in openssl curl jq python3 keytool jarsigner; do
     command -v "${cmd}" >/dev/null 2>&1 || {
@@ -387,7 +389,51 @@ UPLOAD_API_BASE="http://127.0.0.1:${PORT}/upload/androidpublisher/v3"
 TOKEN_URL="http://127.0.0.1:${PORT}/token"
 
 # Test 0: android-publish.bash dry-run works via shared android-play-auth.bash.
-cp "${WORK_DIR}/unsigned.apk" "${WORK_DIR}/sample.aab"
+python3 - "${WORK_DIR}/sample.aab" "${WORK_DIR}/bad-4kb.aab" <<'PY'
+import struct
+import sys
+import zipfile
+
+good_aab, bad_aab = sys.argv[1:3]
+
+def minimal_elf64(p_align: int, p_offset: int = 0, virtual_addr: int = 0) -> bytes:
+    e_ident = b"\x7fELF" + bytes([2, 1, 1]) + (b"\x00" * 9)
+    hdr = struct.pack(
+        "<2HI3QI6H",
+        3,      # ET_DYN
+        183,    # EM_AARCH64
+        1,      # EV_CURRENT
+        0,      # entry
+        64,     # program header offset
+        0,      # section header offset
+        0,      # flags
+        64,     # ELF header size
+        56,     # program header entry size
+        1,      # program header count
+        0,      # section header entry size
+        0,      # section header count
+        0,      # section name string table index
+    )
+    prog_header = struct.pack(
+        "<2I6Q",
+        1,          # PT_LOAD
+        5,          # PF_R | PF_X
+        p_offset,
+        virtual_addr,
+        virtual_addr,
+        120,
+        120,
+        p_align,
+    )
+    return e_ident + hdr + prog_header
+
+with zipfile.ZipFile(good_aab, "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("base/lib/arm64-v8a/libtsnetbridge.so", minimal_elf64(0x4000))
+    zf.writestr("base/lib/x86_64/libtsnetbridge.so", minimal_elf64(0x4000))
+
+with zipfile.ZipFile(bad_aab, "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("base/lib/arm64-v8a/libtsnetbridge.so", minimal_elf64(0x1000))
+PY
 if GOOGLE_PLAY_SERVICE_ACCOUNT_JSON="${SA_JSON}" \
    GOOGLE_PLAY_TOKEN_URL="${TOKEN_URL}" \
    GOOGLE_PLAY_API_BASE="${API_BASE}" \
@@ -1307,6 +1353,130 @@ then
     pass "release-android.yml, release.yml, README.md, and docs/android-release.md wire F-Droid repo publishing"
 else
     fail "F-Droid workflow/docs assertions" "missing workflow guard, optional secrets, or F-Droid repo documentation"
+fi
+
+# Test 21: check-android-page-size.bash accepts 16 KB AABs/APKs (ignoring 32-bit armeabi-v7a) and rejects 4 KB ELF or misaligned STORED APK entries.
+python3 - "${WORK_DIR}" <<'PY'
+import os
+import struct
+import sys
+import zipfile
+
+work_dir = sys.argv[1]
+
+def elf64(p_align: int, p_offset: int = 0, virtual_addr: int = 0) -> bytes:
+    e_ident = b"\x7fELF" + bytes([2, 1, 1]) + (b"\x00" * 9)
+    hdr = struct.pack("<2HI3QI6H", 3, 183, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+    prog_header = struct.pack("<2I6Q", 1, 5, p_offset, virtual_addr, virtual_addr, 120, 120, p_align)
+    return e_ident + hdr + prog_header
+
+def elf32(p_align: int = 0x1000) -> bytes:
+    e_ident = b"\x7fELF" + bytes([1, 1, 1]) + (b"\x00" * 9)
+    hdr = struct.pack("<2H5I6H", 3, 40, 1, 0, 52, 0, 0, 52, 32, 1, 0, 0, 0)
+    prog_header = struct.pack("<8I", 1, 0, 0, 0, 84, 84, 5, p_align)
+    return e_ident + hdr + prog_header
+
+# Valid AAB with 64-bit 0x4000 libs and a 32-bit 0x1000 armeabi-v7a lib.
+with zipfile.ZipFile(os.path.join(work_dir, "page-ok.aab"), "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("base/lib/arm64-v8a/libtsnetbridge.so", elf64(0x4000))
+    zf.writestr("base/lib/x86_64/libtsnetbridge.so", elf64(0x10000))
+    zf.writestr("base/lib/armeabi-v7a/libtsnetbridge.so", elf32(0x1000))
+
+# Invalid AAB with incongruent p_offset / virtual_addr modulo 16 KB.
+with zipfile.ZipFile(os.path.join(work_dir, "page-incongruent.aab"), "w", zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("base/lib/arm64-v8a/libtsnetbridge.so", elf64(0x4000, p_offset=0x1000, virtual_addr=0x2000))
+
+# Valid STORED APK where the uncompressed 64-bit .so data starts on a 16 KB boundary.
+def write_stored_apk(path: str, align_16k: bool) -> None:
+    name = b"lib/arm64-v8a/libtsnetbridge.so"
+    payload = elf64(0x4000)
+    header_without_extra = 30 + len(name)
+    if align_16k:
+        pad = (0x4000 - (header_without_extra % 0x4000)) % 0x4000
+    else:
+        pad = 7
+    extra = b"\x00" * pad
+    import zlib
+    crc = zlib.crc32(payload) & 0xFFFFFFFF
+    lfh = struct.pack(
+        "<4s5H3I2H",
+        b"PK\x03\x04", 20, 0, 0, 0, 0, crc, len(payload), len(payload), len(name), len(extra),
+    ) + name + extra
+    cd_offset = len(lfh) + len(payload)
+    central_header = struct.pack(
+        "<4s6H3I5H2I",
+        b"PK\x01\x02", 20, 20, 0, 0, 0, 0, crc, len(payload), len(payload),
+        len(name), 0, 0, 0, 0, 0, 0,
+    ) + name
+    eocd = struct.pack("<4s4H2IH", b"PK\x05\x06", 0, 0, 1, 1, len(central_header), cd_offset, 0)
+    with open(path, "wb") as fp:
+        fp.write(lfh + payload + central_header + eocd)
+
+write_stored_apk(os.path.join(work_dir, "page-aligned.apk"), align_16k=True)
+write_stored_apk(os.path.join(work_dir, "page-unaligned.apk"), align_16k=False)
+PY
+
+if "${PAGE_SIZE_SCRIPT}" "${WORK_DIR}/page-ok.aab" >/dev/null 2>"${WORK_DIR}/t21a.err" \
+   && "${PAGE_SIZE_SCRIPT}" "${WORK_DIR}/page-aligned.apk" >/dev/null 2>>"${WORK_DIR}/t21a.err"; then
+    pass "check-android-page-size accepts 16 KB-aligned AABs and STORED APKs"
+else
+    fail "check-android-page-size positive" "$(cat "${WORK_DIR}/t21a.err")"
+fi
+
+if ! "${PAGE_SIZE_SCRIPT}" "${WORK_DIR}/bad-4kb.aab" >/dev/null 2>"${WORK_DIR}/t21b.err" \
+   && grep -q "p_align=0x1000" "${WORK_DIR}/t21b.err" \
+   && ! "${PAGE_SIZE_SCRIPT}" "${WORK_DIR}/page-incongruent.aab" >/dev/null 2>"${WORK_DIR}/t21c.err" \
+   && grep -q "not congruent modulo 16 KB" "${WORK_DIR}/t21c.err" \
+   && ! "${PAGE_SIZE_SCRIPT}" "${WORK_DIR}/page-unaligned.apk" >/dev/null 2>"${WORK_DIR}/t21d.err" \
+   && grep -q "uncompressed APK entry offset" "${WORK_DIR}/t21d.err" \
+   && ! "${PAGE_SIZE_SCRIPT}" "${WORK_DIR}/unsigned.apk" >/dev/null 2>"${WORK_DIR}/t21e.err" \
+   && grep -q "no 64-bit ELF shared libraries" "${WORK_DIR}/t21e.err"; then
+    pass "check-android-page-size rejects 4 KB ELF alignment, incongruent offsets, unaligned STORED APKs, and archives missing 64-bit .so"
+else
+    fail "check-android-page-size negative" "one or more negative checks did not fail as expected"
+fi
+
+# Test 22: android-publish.bash rejects a 4 KB-aligned AAB before opening an edit.
+publish 1 "failed the 16 KB memory page size check" "" \
+    "android-publish refuses a 4 KB-aligned AAB before contacting Google Play" \
+    --aab "${WORK_DIR}/bad-4kb.aab" --track internal
+
+# Test 23: ci-android-ndk.bash exports Flutter's pinned NDK to GITHUB_ENV and release-android.yml runs it before building.
+NDK_FAKE_SDK="${WORK_DIR}/fake-sdk"
+mkdir -p "${NDK_FAKE_SDK}/cmdline-tools/latest/bin"
+cat > "${NDK_FAKE_SDK}/cmdline-tools/latest/bin/sdkmanager" <<'EOF'
+#! /usr/bin/env bash
+set -euo pipefail
+sdk_root=""
+pkg=""
+for arg in "$@"; do
+    case "${arg}" in
+        --sdk_root=*) sdk_root="${arg#--sdk_root=}" ;;
+        ndk\;*) pkg="${arg#ndk;}" ;;
+    esac
+done
+mkdir -p "${sdk_root}/ndk/${pkg}"
+echo "Pkg.Revision = ${pkg}" > "${sdk_root}/ndk/${pkg}/source.properties"
+EOF
+chmod +x "${NDK_FAKE_SDK}/cmdline-tools/latest/bin/sdkmanager"
+
+GH_ENV_1="${WORK_DIR}/github_env_1"
+GH_ENV_2="${WORK_DIR}/github_env_2"
+if GITHUB_ENV="${GH_ENV_1}" "${CI_NDK_SCRIPT}" "${NDK_FAKE_SDK}" "${NDK_FAKE_SDK}/cmdline-tools/latest/bin/sdkmanager" "28.2.13676358" \
+   && GITHUB_ENV="${GH_ENV_2}" "${CI_NDK_SCRIPT}" "${NDK_FAKE_SDK}" "${NDK_FAKE_SDK}/cmdline-tools/latest/bin/sdkmanager" "28.2.13676358" \
+   && grep -qx "ANDROID_NDK_HOME=${NDK_FAKE_SDK}/ndk/28.2.13676358" "${GH_ENV_1}" \
+   && grep -qx "ANDROID_NDK_HOME=${NDK_FAKE_SDK}/ndk/28.2.13676358" "${GH_ENV_2}" \
+   && python3 - "${REPO_ROOT}/.github/workflows/release-android.yml" <<'PY'
+import sys
+content = open(sys.argv[1], encoding="utf-8").read()
+ndk_idx = content.find("scripts/ci-android-ndk.bash")
+build_idx = content.find("make build/frontend/android/aab")
+assert 0 <= ndk_idx < build_idx, "release-android.yml must run scripts/ci-android-ndk.bash before building AAB"
+PY
+then
+    pass "ci-android-ndk.bash exports ANDROID_NDK_HOME via GITHUB_ENV and runs before release-android builds"
+else
+    fail "ci-android-ndk GITHUB_ENV and workflow wiring" "ANDROID_NDK_HOME export or release-android.yml step missing"
 fi
 
 if [[ "${failures}" -ne 0 ]]; then
