@@ -60,7 +60,7 @@ GO := $(shell which go)
 # The CI tool pins below are bumped by Renovate (renovate.json, customManagers) and read by
 # .github/actions/setup-* to key the tool cache, so keep each on one `NAME := vX.Y.Z` line.
 # renovate: datasource=go depName=github.com/alphawavesystems/flutter-probe
-PROBE_VERSION := v0.35.0
+PROBE_VERSION := v0.36.0
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
 SQLC_VERSION := v1.32.0
 # renovate: datasource=go depName=github.com/swaggo/swag
