@@ -264,17 +264,25 @@ class UploadManager extends ChangeNotifier {
   bool _cancelled = false;
   bool _stoppedEarly = false;
   String? _firstError;
-  String? _note;
+  final List<String> _notes = [];
   int _declined = 0;
+
+  /// How many picks this run has taken. Each [enqueue] is one pick: the files
+  /// chosen in one go, or dropped at once.
+  int _picks = 0;
+
+  /// How many files each pick brought, by pick.
+  final Map<int, int> _pickSizes = {};
 
   /// Asked what to do when the Quark says a name is taken. Set by whatever is
   /// on screen while an upload runs, and cleared when it goes away.
   UploadConflictResolver? conflictResolver;
 
-  /// The choice that stands for the rest of this run, once the user has ticked
-  /// the box that says so.
-  UploadConflictChoice? _runChoice;
-  bool _runChoiceStands = false;
+  /// The choice that stands for the rest of a pick, once the user has ticked
+  /// the box that says so, by pick. Scoped to the pick it was given in, never
+  /// the run: files added while an upload runs were not in front of the user
+  /// when they answered, so they are asked about again (#6090).
+  final Map<int, UploadConflictChoice?> _standingChoices = {};
 
   /// One clash is asked about at a time. Four workers can hit a taken name at
   /// once, and four dialogs stacked on top of each other is not a question.
@@ -308,7 +316,10 @@ class UploadManager extends ChangeNotifier {
   ///
   /// Returns immediately: the caller is a button handler, not the owner of the
   /// work. Enqueuing during a run extends it rather than starting a second one,
-  /// so uploads never compete with each other for connections.
+  /// so uploads never compete with each other for connections: [total] grows,
+  /// each file keeps the [uploadPath] and [serial] it was enqueued with, and
+  /// the one result at the end counts every pick (#6090). A [note] from any
+  /// pick reaches that result.
   void enqueue({
     required List<PendingUpload> uploads,
     required String uploadPath,
@@ -318,16 +329,18 @@ class UploadManager extends ChangeNotifier {
     if (uploads.isEmpty) {
       return;
     }
-    if (note != null && note.isNotEmpty) {
-      _note = note;
+    if (note != null && note.isNotEmpty && !_notes.contains(note)) {
+      _notes.add(note);
     }
+    final pick = ++_picks;
+    _pickSizes[pick] = uploads.length;
 
     // Grouped so every file bound for one directory is sent together, and the
     // target path is resolved once per directory rather than once per file.
     for (final group in groupByRelativeDir(uploads).entries) {
       final targetPath = uploadTargetPath(uploadPath, group.key);
       for (final upload in group.value) {
-        _pool.add(_QueuedUpload(upload, targetPath, serial));
+        _pool.add(_QueuedUpload(upload, targetPath, serial, pick));
       }
     }
 
@@ -358,20 +371,21 @@ class UploadManager extends ChangeNotifier {
         cancelled: _cancelled,
         stoppedEarly: _stoppedEarly,
         firstError: _firstError,
-        note: _note,
+        note: _notes.isEmpty ? null : _notes.join('; '),
       );
       _running = false;
       _total = 0;
       _completed = 0;
       _failed = 0;
       _declined = 0;
-      _runChoice = null;
-      _runChoiceStands = false;
+      _standingChoices.clear();
+      _pickSizes.clear();
+      _picks = 0;
       _consecutiveFailures = 0;
       _cancelled = false;
       _stoppedEarly = false;
       _firstError = null;
-      _note = null;
+      _notes.clear();
       setUploadUnloadGuard(active: false);
       notifyListeners();
       if (!_results.isClosed) {
@@ -394,7 +408,7 @@ class UploadManager extends ChangeNotifier {
       // The Quark refuses a name it already has rather than renaming the file
       // behind the user's back (#2016), so the user decides and the file goes
       // again saying what they chose.
-      final answer = await _answerForConflict(queued.upload.name);
+      final answer = await _answerForConflict(queued.upload.name, queued.pick);
       if (answer == null) {
         _recordFailure(queued.upload.name, Errors.fileNameTaken);
         return;
@@ -418,11 +432,12 @@ class UploadManager extends ChangeNotifier {
   ///
   /// Serialized, so a batch that hits four clashes at once asks four times in
   /// turn rather than all at once — and, once the user says the answer stands
-  /// for the rest of the upload, stops asking at all.
-  Future<UploadConflictAnswer?> _answerForConflict(String fileName) {
+  /// for the rest of the files in [pick], stops asking about that pick. A
+  /// later pick is asked about afresh.
+  Future<UploadConflictAnswer?> _answerForConflict(String fileName, int pick) {
     final asked = _prompts.then((_) async {
-      if (_runChoiceStands) {
-        return UploadConflictAnswer(choice: _runChoice);
+      if (_standingChoices.containsKey(pick)) {
+        return UploadConflictAnswer(choice: _standingChoices[pick]);
       }
       final resolver = conflictResolver;
       if (resolver == null) {
@@ -431,10 +446,12 @@ class UploadManager extends ChangeNotifier {
       if (_cancelled || _stoppedEarly) {
         return const UploadConflictAnswer(choice: null);
       }
-      final answer = await resolver(fileName, offerApplyToAll: _total > 1);
+      final answer = await resolver(
+        fileName,
+        offerApplyToAll: (_pickSizes[pick] ?? 0) > 1,
+      );
       if (answer.applyToAll) {
-        _runChoiceStands = true;
-        _runChoice = answer.choice;
+        _standingChoices[pick] = answer.choice;
       }
       return answer;
     });
@@ -1025,7 +1042,8 @@ class _QueuedUpload {
   const _QueuedUpload(
     this.upload,
     this.targetPath,
-    this.serial, [
+    this.serial,
+    this.pick, [
     this.conflict,
   ]);
 
@@ -1033,12 +1051,16 @@ class _QueuedUpload {
   final String targetPath;
   final String? serial;
 
+  /// Which [UploadManager.enqueue] call brought this file, so a standing
+  /// answer to a name clash covers only the files picked with it.
+  final int pick;
+
   /// What the user said to do about a name the Quark already has, once they
   /// have been asked. Null on the first attempt.
   final UploadConflictChoice? conflict;
 
   _QueuedUpload withConflict(UploadConflictChoice choice) =>
-      _QueuedUpload(upload, targetPath, serial, choice);
+      _QueuedUpload(upload, targetPath, serial, pick, choice);
 }
 
 /// The Quark refused a file because its name is taken and nothing said what to

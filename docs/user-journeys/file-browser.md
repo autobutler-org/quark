@@ -109,6 +109,14 @@ Covers browsing, uploading, downloading, and managing files via the file browser
   under Settings > Storage, and cannot be chosen. One such drive beside a single enabled device is enough for the
   sheet to open.
 - If the storage devices cannot be listed, nothing is uploaded and a message says so.
+- You can add more files while an upload is running. The **Upload** chip shows the combined count
+  (`completed/total`) and its menu still offers the sources (and **Choose device** with more than one device), above
+  **Show progress** and **Cancel upload**. On a phone the upload rows of the **Create** sheet stay enabled, and on
+  the web a drop on the page adds too. Files picked or dropped mid-run join the running upload: they go to the
+  folder and device open when they were picked, the count grows by what was added, and one message at the end
+  counts every file. **Cancel upload** drops everything not yet started, files added mid-run included. Each pick
+  keeps the 2,000-file cap, and "Do the same for the rest of this upload" on a name clash covers only the files
+  picked with it: a later pick is asked again.
 
 ---
 
@@ -123,7 +131,7 @@ Covers browsing, uploading, downloading, and managing files via the file browser
 
 **Expected result:**
 
-- Drop zone highlights when file is hovered over it.
+- Drop zone highlights when file is hovered over it, while an upload is running too: the drop joins it (JN-FB-006).
 - File uploads on drop. A drop always takes the plain destination: there is no second action to choose a device.
 - With more than one enabled storage device, the upload goes to the default storage device (JN-SD-011) without
   asking. With no default storage device connected, or with it not enabled, an **Upload to device** sheet asks
