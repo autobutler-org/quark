@@ -30,6 +30,7 @@ import 'package:quark/models/chat_voice_track.dart';
 import 'package:quark/pages/image_viewer_page.dart';
 import 'package:quark/router.dart';
 import 'package:quark/services/app_settings.dart';
+import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_attachment_playback.dart';
 import 'package:quark/utils/auto_refresh_mixin.dart';
 import 'package:quark/utils/chat_config.dart';
@@ -58,7 +59,6 @@ import 'package:quark/widgets/chat/chat_search_bar.dart';
 import 'package:quark/widgets/chat/chat_search_results.dart';
 import 'package:quark/widgets/chat/chat_system_notice_banner.dart';
 import 'package:quark/widgets/chat/chat_system_notices_sheet.dart';
-import 'package:quark/widgets/chat/chat_unlock_prompt.dart';
 import 'package:quark/widgets/chat/show_add_household_emoji.dart';
 import 'package:quark/widgets/chat/chat_in_voice_join_button.dart';
 import 'package:quark/widgets/chat/chat_room_avatar.dart';
@@ -74,6 +74,7 @@ import 'package:quark/widgets/chat/show_chat_remind_me_sheet.dart';
 import 'package:quark/widgets/chat/show_chat_save_folder.dart';
 import 'package:quark/widgets/chat/show_reaction_emoji_picker.dart';
 import 'package:quark/widgets/layout/app_drawer.dart';
+import 'package:quark/widgets/login/session_reauth_prompt.dart';
 import 'package:quark/widgets/recovery_phrase_wrap_banner.dart';
 import 'package:quark/widgets/sharing/show_share_sheet.dart';
 import 'package:quark/widgets/users/user_avatar.dart';
@@ -2129,8 +2130,11 @@ class _ChatPageState extends State<ChatPage>
           isRefreshing: isRefreshing,
           drawer: const AppDrawer(activeSection: QuarkDrawerSection.chat),
           body: c.isLocked
-              ? ChatUnlockPrompt(
+              ? SessionReauthPrompt(
                   onUnlock: c.unlock,
+                  onSignOut: widget.controller == null
+                      ? AuthService.logout
+                      : null,
                   isBusy: c.isUnlocking,
                   error: c.unlockError == null
                       ? null

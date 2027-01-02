@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:quark/models/account_keys.dart';
+import 'package:quark/services/account_crypto.dart';
 import 'package:quark/services/app_settings.dart';
 import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_crypto.dart';
@@ -72,6 +73,7 @@ class AuthSecret {
     required this.authKey,
     required this.salt,
     required this.legacyRecovery,
+    this.keys,
   });
 
   /// The raw password, set only for the one sign-in that upgrades a `legacy`
@@ -88,15 +90,29 @@ class AuthSecret {
   /// Whether the account has no recovery key yet, as the salt endpoint said.
   final bool legacyRecovery;
 
+  /// The derived [AuthKeys] when `keepKeys: true` was passed to [resolve], so
+  /// sign-in can unwrap or provision both chat and vault keys from the single
+  /// Argon2id derivation (#6119). Call [dispose] when done.
+  final AuthKeys? keys;
+
+  /// Disposes [keys], if retained.
+  void dispose() => keys?.dispose();
+
+  /// Overridable crypto loader so unit tests can count Argon2id derivations.
+  static Future<ChatCrypto> Function() loadCrypto = ChatCrypto.load;
+
   /// Decides what to send for [username]'s [password]. See the class doc.
   ///
   /// [username] goes to the salt endpoint exactly as it will go in the
-  /// request: the Quark matches it without folding case.
+  /// request: the Quark matches it without folding case. Pass [keepKeys] to
+  /// retain [keys] for unlocking chat and vault in the same derivation, and
+  /// call [dispose] in `finally`.
   static Future<AuthSecret> resolve({
     required String username,
     required String password,
     required AuthSecretUse use,
     bool allowLegacyDowngrade = false,
+    bool keepKeys = false,
   }) async {
     final answer = await AuthService.fetchAuthSalt(username);
     final legacyRecovery = answer?.legacyRecovery;
@@ -115,19 +131,21 @@ class AuthSecret {
         kind: LegacyClaimKind.password,
       );
     }
-    final crypto = await ChatCrypto.load();
+    final crypto = await loadCrypto();
     final keys = crypto.deriveAuthKeys(
       password,
       answer.salt,
       KdfParams.standard,
     );
-    // Only the auth key is wanted here; the chat keys derive their own.
-    keys.dispose();
+    if (!keepKeys) {
+      keys.dispose();
+    }
     return AuthSecret._(
       password: upgrade ? password : null,
       authKey: keys.authKey,
       salt: answer.salt,
       legacyRecovery: legacyRecovery,
+      keys: keepKeys ? keys : null,
     );
   }
 }

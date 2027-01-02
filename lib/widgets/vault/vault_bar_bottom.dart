@@ -54,7 +54,14 @@ class VaultBarBottom extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = QuarkTokens.of(context);
+    final textScale = MediaQuery.textScalerOf(
+      context,
+    ).scale(1.0).clamp(1.0, 2.5);
+    final baseCollapse = onToggleBiometric == null
+        ? QuarkAppBarBottom.collapseBreakpoint
+        : 960.0;
     return QuarkAppBarBottom(
+      collapseBelow: baseCollapse * textScale,
       lead: Align(
         alignment: Alignment.centerLeft,
         child: Text(

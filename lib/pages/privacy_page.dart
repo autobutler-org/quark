@@ -166,7 +166,7 @@ class _PrivacyPageState extends State<PrivacyPage> {
                       ),
                       SizedBox(height: tokens.spacingXs),
                       Text(
-                        'Last updated: December 30, 2026',
+                        'Last updated: January 1, 2027',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: tokens.mutedForeground,
                         ),
@@ -226,18 +226,27 @@ class _PrivacyPageState extends State<PrivacyPage> {
                                   'Saved Quark addresses, theme choices, and '
                                   'local settings are stored in platform '
                                   'preferences. On mobile and desktop apps, '
-                                  'your active session token and unwrapped chat '
-                                  'identity seeds stay in the platform secure '
-                                  'keystore while signed in and are cleared on '
-                                  'sign-out. On the web, chat keys are never '
-                                  'written to disk. Vault keys and decrypted '
-                                  'entries stay in memory only and lock after '
-                                  '15 minutes idle or at sign-out, unless you '
-                                  'turn on biometric unlock. Then your phone '
-                                  'also keeps a copy of the vault key that only '
-                                  'your fingerprint or face can open, and an '
-                                  'encrypted copy of your vault entries. Both '
-                                  'are deleted when you turn it off or sign '
+                                  'your active session token, unwrapped chat '
+                                  'identity seeds, and unwrapped vault key stay '
+                                  'in the platform secure keystore while you '
+                                  'are signed in, and are deleted immediately '
+                                  'when you sign out, switch accounts, remove '
+                                  'the Quark, or when your session expires. On '
+                                  'the web, your chat identity seeds and vault '
+                                  'key are kept encrypted in browser storage '
+                                  'under a non-extractable browser encryption '
+                                  'key for the signed-in session so reloads, '
+                                  'new tabs, and browser restarts stay unlocked '
+                                  'without extra password prompts, and both the '
+                                  'encrypted keys and browser wrapping key are '
+                                  'deleted when you sign out or your session '
+                                  'expires. If you turn on biometric autofill '
+                                  'on iOS or Android, your phone also keeps a '
+                                  'copy of the vault key that only your '
+                                  'fingerprint or face can open, and an '
+                                  'encrypted copy of your vault entries for '
+                                  'filling logins in other apps; both are '
+                                  'deleted when you turn it off or sign '
                                   'out.\n\n'
                                   'On phones and desktops, the app also keeps '
                                   'the text of the channel messages it opens in '
@@ -392,13 +401,13 @@ class _PrivacyPageState extends State<PrivacyPage> {
                               title: 'Biometrics',
                               platforms: 'iOS & Android',
                               purpose:
-                                  'Unlocks your password vault, and fills '
-                                  'passwords from it, with your fingerprint or '
+                                  'Fills passwords from your vault in other '
+                                  'apps and browsers with your fingerprint or '
                                   'face. Your phone does the check, and Quark '
                                   'never receives your fingerprint or face data.',
                               whenUsed:
-                                  'Only when you turn on biometric unlock for '
-                                  'the vault.',
+                                  'Only when you turn on biometric autofill '
+                                  'for the vault.',
                             ),
                             PrivacyPermissionRow(
                               icon: QuarkIcons.cloud_sync_outlined,

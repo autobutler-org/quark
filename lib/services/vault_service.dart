@@ -65,10 +65,11 @@ class VaultService with AuthenticatedService {
     WrappedVaultKey key,
     String authKey, {
     String? recoveryKey,
+    String? sessionToken,
   }) async {
     final response = await instance.authenticatedPut(
       _uri('/key'),
-      headers: const {'Content-Type': 'application/json'},
+      headers: {..._bearer(sessionToken), 'Content-Type': 'application/json'},
       body: jsonEncode({
         ...key.toJson(),
         'password': authKey,

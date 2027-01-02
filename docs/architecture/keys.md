@@ -59,6 +59,15 @@ flowchart TD
 - **A grant is the default for a new end-to-end key.** The feature makes a random resource key and seals a copy to each
   account that may read it, its owner included. It uses chat's construction under a label of its own,
   `quark-<kind>-grant-v1`, so a grant for one kind of thing never verifies as another.
+- **Sign-in unlocks and caches both account keys for the session (#6119).** Account setup, password sign-in, invitation
+  acceptance, and recovery derive `AccountCrypto.deriveAuthKeys` once and unwrap (or provision) both the account
+  identity seeds and the vault key before returning. While signed in, native apps persist both unwrapped keys in the
+  platform keystore (`signInStorage`), and the web app persists both in `IndexedDB` encrypted under a non-extractable
+  Web Cryptography `AES-GCM` 256-bit `CryptoKey` so reloads, new tabs, and browser restarts never ask for the password
+  a second time. Sign-out, account or host removal, and `401 Unauthorized` session expiration immediately delete all
+  cached keys (and destroy the browser wrapping key when the last cached key is removed). Pre-existing or QR-paired
+  sessions lacking cached keys prompt once (`SessionReauthPrompt` -> `AuthService.unlockSessionKeys`) to unlock and
+  cache both together.
 
 ### Files and the device key
 

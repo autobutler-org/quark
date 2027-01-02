@@ -10,10 +10,10 @@ import 'package:quark/services/auth_service.dart';
 import 'package:quark/services/chat_crypto.dart';
 import 'package:quark/services/chat_key_service.dart';
 import 'package:quark/utils/chat_config.dart';
-import 'package:quark/utils/chat_identity_cache.dart';
 import 'package:quark/utils/chat_search_storage.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/recovery_phrase.dart';
+import 'package:quark/utils/session_key_cache.dart';
 import 'package:sodium/sodium_sumo.dart';
 
 /// Holds the signed-in account's unlocked chat identity for the whole app
@@ -69,9 +69,9 @@ class ChatKeysController extends ChangeNotifier {
        _putMine = putMine ?? ChatKeyService.putMine,
        _fetchForRecovery =
            fetchForRecovery ?? AuthService.fetchRecoveryChatKeys,
-       _readCache = readCache ?? readChatIdentityCache,
-       _writeCache = writeCache ?? writeChatIdentityCache,
-       _deleteCache = deleteCache ?? deleteChatIdentityCache,
+       _readCache = readCache ?? readSessionKeyCache,
+       _writeCache = writeCache ?? writeSessionKeyCache,
+       _deleteCache = deleteCache ?? deleteSessionKeyCache,
        _forgetSearch = forgetSearch ?? chatSearchStorage?.forget,
        _activeHost = activeHost ?? (() => AppSettings.instance.activeHost),
        _persist = persist;
@@ -124,11 +124,24 @@ class ChatKeysController extends ChangeNotifier {
   /// libsodium, loaded by the first unlock. Null until then.
   ChatCrypto? get crypto => _crypto;
 
-  /// Restores a cached identity and starts following sign-outs. Call once at
-  /// startup, after [AppSettings.load].
+  /// Restores a cached identity and starts following sign-outs and host
+  /// switches. Call once at startup, after [AppSettings.load].
   Future<void> start() async {
+    AppSettings.instance.sessionTokenNotifier.removeListener(_onSessionChanged);
+    AppSettings.instance.activeHostNotifier.removeListener(_onSessionChanged);
     AppSettings.instance.sessionTokenNotifier.addListener(_onSessionChanged);
+    AppSettings.instance.activeHostNotifier.addListener(_onSessionChanged);
     await _restore();
+  }
+
+  @override
+  void dispose() {
+    AppSettings.instance.sessionTokenNotifier.removeListener(_onSessionChanged);
+    AppSettings.instance.activeHostNotifier.removeListener(_onSessionChanged);
+    _identity?.dispose();
+    _identity = null;
+    _identityHost = null;
+    super.dispose();
   }
 
   /// The password prompt's action: unlocks with [password], or, for an
@@ -158,12 +171,17 @@ class ChatKeysController extends ChangeNotifier {
   /// under still works until then. The result is null without it.
   Future<WrappedChatKeys?> signedIn({
     required String password,
+    AuthKeys? derivedKeys,
     SecureKey? phraseWrapKey,
     String? sessionToken,
     Uint8List? authSalt,
+    bool onlyExisting = false,
   }) async {
     final crypto = await _cryptoLoaded();
     final stored = await _fetchMine(sessionToken: sessionToken);
+    if (stored == null && onlyExisting) {
+      throw const MessageException(Errors.chatKeysWrongPassword);
+    }
     final ChatIdentity identity;
     var current = stored;
     if (stored == null) {
@@ -173,11 +191,18 @@ class ChatKeysController extends ChangeNotifier {
         identity,
         password,
         authSalt,
+        derivedKeys: derivedKeys,
         phraseWrapKey: phraseWrapKey,
       );
       await _putMine(current, sessionToken: sessionToken);
     } else {
-      identity = _openByPassword(crypto, stored, password);
+      identity = _openByPassword(
+        crypto,
+        stored,
+        password,
+        derivedKeys: derivedKeys,
+        authSalt: authSalt,
+      );
       final split = !stored.kdfParams.isSplit && authSalt != null;
       if (split || _lacksKem(stored, identity)) {
         // The phrase wrap is kept as it is, so the cost it records has to
@@ -189,7 +214,14 @@ class ChatKeysController extends ChangeNotifier {
         current = WrappedChatKeys(
           publicKeys: identity.publicKeys,
           byPassword: split
-              ? _wrapByPassword(crypto, identity, password, authSalt, params)
+              ? _wrapByPassword(
+                  crypto,
+                  identity,
+                  password,
+                  authSalt,
+                  params,
+                  derivedKeys: derivedKeys,
+                )
               : stored.byPassword,
           byPhrase: stored.byPhrase,
           kdfParams: params,
@@ -335,11 +367,27 @@ class ChatKeysController extends ChangeNotifier {
   static bool _lacksKem(WrappedChatKeys stored, ChatIdentity identity) =>
       !listEquals(stored.publicKeys.kemPublicKey, identity.kem.publicKey);
 
-  /// Opens [stored]'s password wrap in whichever scheme it records.
+  static bool _matchesStandardDerived(
+    AuthKeys? derivedKeys,
+    Uint8List? wrapSalt,
+    Uint8List? authSalt,
+    KdfParams params,
+  ) =>
+      derivedKeys != null &&
+      wrapSalt != null &&
+      authSalt != null &&
+      listEquals(wrapSalt, authSalt) &&
+      params.opsLimit == KdfParams.standard.opsLimit &&
+      params.memLimit == KdfParams.standard.memLimit;
+
+  /// Opens [stored]'s password wrap in whichever scheme it records, reusing
+  /// [derivedKeys] when its salt and Argon2id cost match (#6119).
   static ChatIdentity _openByPassword(
     ChatCrypto crypto,
     WrappedChatKeys stored,
     String password, {
+    AuthKeys? derivedKeys,
+    Uint8List? authSalt,
     String wrongSecret = Errors.chatKeysWrongPassword,
   }) {
     if (!stored.kdfParams.isSplit) {
@@ -347,6 +395,18 @@ class ChatKeysController extends ChangeNotifier {
         stored.byPassword,
         password,
         stored.kdfParams,
+        wrongSecret: wrongSecret,
+      );
+    }
+    if (_matchesStandardDerived(
+      derivedKeys,
+      stored.byPassword.salt,
+      authSalt,
+      stored.kdfParams,
+    )) {
+      return crypto.unwrapWithKey(
+        stored.byPassword,
+        derivedKeys!.wrapKey,
         wrongSecret: wrongSecret,
       );
     }
@@ -391,6 +451,7 @@ class ChatKeysController extends ChangeNotifier {
     AuthKeys? recoveryKeys,
     SecureKey? newPhraseWrapKey,
     required String newPassword,
+    AuthKeys? newPasswordKeys,
     required Uint8List authSalt,
   }) async {
     final crypto = await _cryptoLoaded();
@@ -415,6 +476,7 @@ class ChatKeysController extends ChangeNotifier {
         identity,
         newPassword,
         authSalt,
+        derivedKeys: newPasswordKeys,
         phraseWrapKey: newPhraseWrapKey ?? recoveryKeys?.wrapKey,
       );
     } finally {
@@ -458,8 +520,11 @@ class ChatKeysController extends ChangeNotifier {
     final host = _identityHost ?? _activeHost();
     _setIdentity(null, null);
     if (forget && _persist && host != null) {
+      final canonical = _cacheKey(host);
+      final legacy = 'chat_identity:$host';
       await Future.wait([
-        _deleteCache(_cacheKey(host)),
+        _deleteCache(canonical),
+        if (legacy != canonical) _deleteCache(legacy),
         ?_forgetSearch?.call(host),
       ]);
     }
@@ -472,6 +537,7 @@ class ChatKeysController extends ChangeNotifier {
     ChatIdentity identity,
     String password,
     Uint8List? authSalt, {
+    AuthKeys? derivedKeys,
     SecureKey? phraseWrapKey,
   }) {
     final phraseSplit = authSalt != null && phraseWrapKey != null;
@@ -484,7 +550,14 @@ class ChatKeysController extends ChangeNotifier {
       publicKeys: identity.publicKeys,
       byPassword: authSalt == null
           ? crypto.wrap(identity, password, params)
-          : _wrapByPassword(crypto, identity, password, authSalt, params),
+          : _wrapByPassword(
+              crypto,
+              identity,
+              password,
+              authSalt,
+              params,
+              derivedKeys: derivedKeys,
+            ),
       byPhrase: phraseSplit
           ? crypto.wrapWithKey(identity, phraseWrapKey, authSalt)
           : null,
@@ -493,16 +566,19 @@ class ChatKeysController extends ChangeNotifier {
   }
 
   /// The split scheme's password wrap: under the `wrapKey` derived from
-  /// [password] and [authSalt], which is stored as the wrap's salt.
+  /// [password] and [authSalt], which is stored as the wrap's salt. Reuses
+  /// [derivedKeys] when its cost and salt match (#6119).
   static WrappedSecret _wrapByPassword(
     ChatCrypto crypto,
     ChatIdentity identity,
     String password,
     Uint8List authSalt,
-    KdfParams params,
-  ) {
-    // ponytail: a second Argon2id run per sign-in, after the one that made the
-    // auth key. Pass the wrap key in from AuthSecret if sign-in gets slow.
+    KdfParams params, {
+    AuthKeys? derivedKeys,
+  }) {
+    if (_matchesStandardDerived(derivedKeys, authSalt, authSalt, params)) {
+      return crypto.wrapWithKey(identity, derivedKeys!.wrapKey, authSalt);
+    }
     final keys = crypto.deriveAuthKeys(password, authSalt, params);
     try {
       return crypto.wrapWithKey(identity, keys.wrapKey, authSalt);
@@ -528,7 +604,12 @@ class ChatKeysController extends ChangeNotifier {
     // Another Quark may have become active during any await: its session
     // isn't this identity's, so the restore stops and sets nothing.
     bool moved() => _activeHost() != host;
-    final cached = await _readCache(_cacheKey(host));
+    final canonical = _cacheKey(host);
+    final legacy = 'chat_identity:$host';
+    var cached = await _readCache(canonical);
+    if (cached == null && legacy != canonical) {
+      cached = await _readCache(legacy);
+    }
     if (cached == null || moved()) return;
     try {
       final crypto = await _cryptoLoaded();
@@ -636,5 +717,5 @@ class ChatKeysController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static String _cacheKey(String host) => 'chat_identity:$host';
+  static String _cacheKey(String host) => chatSessionCacheKey(host);
 }

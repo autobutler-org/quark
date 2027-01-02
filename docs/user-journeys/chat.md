@@ -2,7 +2,8 @@
 # Chat Journeys
 
 Covers chat (#2414): opening a channel, sending and receiving
-end-to-end encrypted messages, unlocking chat on web after a reload, waiting
+end-to-end encrypted messages, staying unlocked across reloads, new tabs, and
+restarts while signed in (#6119), waiting
 for a channel key, and creating, sharing, renaming, leaving and deleting
 channels (#2422), reacting to messages (#2426), a message's menu (#2631),
 searching a channel on the device (#2429), mentioning a member (#2623) or everyone (#4293), polls (#3894),
@@ -87,26 +88,32 @@ channels (#2949), side conversations branched from one message (#3561), slow mod
 
 ---
 
-### JN-CHAT-004: Reload on web and unlock
+### JN-CHAT-004: Stay unlocked across tabs and restarts, and re-authenticate once if session keys are missing
 
-**Preconditions:** Signed in on the web app with chat open (JN-CHAT-001).
+**Preconditions:** Signed in on the web or native app with chat open (JN-CHAT-001).
 
 **Steps:**
 
-1. Reload the browser tab.
-2. The chat page shows **Unlock your messages** with a password field in place of chat.
-3. Enter the wrong password and tap **Unlock**.
-4. Enter the account password and tap **Unlock**.
+1. Reload the browser tab, open `/chat` in a second browser tab, or restart the browser or app while still signed in.
+2. Now simulate a session without locally cached keys (for example by signing in on a phone with a QR connect code
+   from JN-AUTH-009, or clearing browser storage while a session cookie remains) and open `/chat`.
+3. On **Confirm your Quark password** (`session_reauth_prompt`), enter a wrong password and tap **Continue**, then
+   enter your account password and tap **Continue**.
 
 **Expected result:**
 
-- Step 3 says the password doesn't unlock the messages, and chat stays locked.
-- Step 4 shows the channel and its messages.
+- In step 1, `/chat` opens immediately on the channel and its decrypted messages without asking for your password
+  again.
+- In step 3, a wrong password shows an error and leaves chat locked; the right password unlocks and caches both Chat
+  and Vault for the rest of the session.
 
 **Notes:**
 
-- On iOS and Android the keys survive a restart, so this prompt only shows on the web.
-- The password never leaves the browser for this; it only opens keys the browser already has.
+- On mobile and desktop apps the unwrapped chat identity and vault key live in the platform secure keystore while
+  signed in; on the web they live encrypted in `IndexedDB` under a non-extractable Web Cryptography `AES-GCM` wrapping
+  key (#6119). Signing out or session expiration deletes them immediately.
+- The password never leaves the device or browser for this; it only derives the local keys that unwrap what the client
+  fetches from the Quark.
 
 ---
 

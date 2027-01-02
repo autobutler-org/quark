@@ -7,6 +7,7 @@ import 'package:quark/controllers/book_offline_controller.dart';
 import 'package:quark/controllers/chat_keys_controller.dart';
 import 'package:quark/controllers/connection_controller.dart';
 import 'package:quark/controllers/push_notifications_controller.dart';
+import 'package:quark/controllers/vault_controller.dart';
 import 'package:quark/models/account_keys.dart';
 import 'package:quark/models/chat_keys.dart';
 import 'package:quark/models/server_identity.dart';
@@ -32,6 +33,7 @@ import 'package:quark/services/vault_service.dart';
 import 'package:quark/utils/document_draft_store.dart';
 import 'package:quark/utils/error_text.dart';
 import 'package:quark/utils/recovery_phrase.dart';
+import 'package:quark/utils/session_key_cache.dart';
 import 'package:sodium/sodium_sumo.dart' show SecureKey;
 
 /// Result of a successful [AuthService.checkStatus] call.
@@ -246,6 +248,104 @@ Future<String> unreachableMessage(
     ? Errors.quarkTooOldForApp
     : otherwise;
 
+ChatKeysController _activeChatKeysController = ChatKeysController.instance;
+VaultController _activeVaultController = VaultController.instance;
+Future<AccountCrypto> Function() _loadAccountCrypto = AccountCrypto.load;
+Future<ChatCrypto> Function() _loadChatCrypto = ChatCrypto.load;
+
+Future<WrappedChatKeys?> _defaultChatKeysOnSignIn({
+  required String password,
+  SecureKey? phraseWrapKey,
+  required String? sessionToken,
+  Uint8List? authSalt,
+}) => _activeChatKeysController.signedIn(
+  password: password,
+  phraseWrapKey: phraseWrapKey,
+  sessionToken: sessionToken,
+  authSalt: authSalt,
+);
+
+Future<WrappedVaultKey?> _defaultVaultKeysOnSignIn({
+  required String password,
+  AuthKeys? derivedKeys,
+  AuthKeys? phraseKeys,
+  required String? sessionToken,
+  Uint8List? authSalt,
+  String? username,
+  bool deferPut = false,
+  bool allowUnrecoverable = true,
+}) => _activeVaultController.signedIn(
+  password: password,
+  derivedKeys: derivedKeys,
+  phraseKeys: phraseKeys,
+  sessionToken: sessionToken,
+  authSalt: authSalt,
+  username: username,
+  deferPut: deferPut,
+  allowUnrecoverable: allowUnrecoverable,
+);
+
+Future<WrappedChatKeys> _defaultChatKeysForRecovery({
+  required String username,
+  required String recoveryPhrase,
+  AuthKeys? recoveryKeys,
+  SecureKey? newPhraseWrapKey,
+  required String newPassword,
+  required Uint8List authSalt,
+}) => _activeChatKeysController.keysForRecovery(
+  username: username,
+  recoveryPhrase: recoveryPhrase,
+  recoveryKeys: recoveryKeys,
+  newPhraseWrapKey: newPhraseWrapKey,
+  newPassword: newPassword,
+  authSalt: authSalt,
+);
+
+/// Binds custom [ChatKeysController], [VaultController], and crypto loaders
+/// in unit tests so [AuthService] unlocks and counts derivations against the
+/// test instances (#6119).
+@visibleForTesting
+void bindAuthKeyControllersForTest({
+  ChatKeysController? chatKeys,
+  VaultController? vault,
+  Future<AccountCrypto> Function()? loadAccountCrypto,
+  Future<ChatCrypto> Function()? loadChatCrypto,
+}) {
+  if (chatKeys != null) {
+    _activeChatKeysController = chatKeys;
+    chatKeysForRecovery = _defaultChatKeysForRecovery;
+    chatKeysForPasswordChange = chatKeys.keysForPasswordChange;
+    chatKeysForRecoveryPhraseWrap = chatKeys.keysForRecoveryPhraseWrap;
+  }
+  if (vault != null) {
+    _activeVaultController = vault;
+  }
+  if (loadAccountCrypto != null) {
+    _loadAccountCrypto = loadAccountCrypto;
+  }
+  if (loadChatCrypto != null) {
+    _loadChatCrypto = loadChatCrypto;
+    AuthSecret.loadCrypto = loadChatCrypto;
+  }
+}
+
+/// Restores default [ChatKeysController], [VaultController], and crypto
+/// loaders after [bindAuthKeyControllersForTest] (#6119).
+@visibleForTesting
+void resetAuthKeyControllersForTest() {
+  _activeChatKeysController = ChatKeysController.instance;
+  _activeVaultController = VaultController.instance;
+  _loadAccountCrypto = AccountCrypto.load;
+  _loadChatCrypto = ChatCrypto.load;
+  AuthSecret.loadCrypto = ChatCrypto.load;
+  chatKeysOnSignIn = _defaultChatKeysOnSignIn;
+  vaultKeysOnSignIn = _defaultVaultKeysOnSignIn;
+  chatKeysForRecovery = _defaultChatKeysForRecovery;
+  chatKeysForPasswordChange = ChatKeysController.instance.keysForPasswordChange;
+  chatKeysForRecoveryPhraseWrap =
+      ChatKeysController.instance.keysForRecoveryPhraseWrap;
+}
+
 /// What a sign-in does with chat keys once it has the password (#2416):
 /// unwrap them, or make them when the account has none. Overridable in tests.
 ///
@@ -259,14 +359,22 @@ Future<WrappedChatKeys?> Function({
   required String? sessionToken,
   Uint8List? authSalt,
 })
-chatKeysOnSignIn =
-    ({required password, phraseWrapKey, required sessionToken, authSalt}) =>
-        ChatKeysController.instance.signedIn(
-          password: password,
-          phraseWrapKey: phraseWrapKey,
-          sessionToken: sessionToken,
-          authSalt: authSalt,
-        );
+chatKeysOnSignIn = _defaultChatKeysOnSignIn;
+
+/// What a sign-in does with the vault key once it has the password (#6119):
+/// unwrap it, or make and store one when the account has none. Overridable in
+/// tests.
+Future<WrappedVaultKey?> Function({
+  required String password,
+  AuthKeys? derivedKeys,
+  AuthKeys? phraseKeys,
+  required String? sessionToken,
+  Uint8List? authSalt,
+  String? username,
+  bool deferPut,
+  bool allowUnrecoverable,
+})
+vaultKeysOnSignIn = _defaultVaultKeysOnSignIn;
 
 /// Opens the account's chat keys with the recovery phrase and re-wraps them
 /// under the new password, for [AuthService.recover] to send (#2416). See
@@ -279,7 +387,7 @@ Future<WrappedChatKeys> Function({
   required String newPassword,
   required Uint8List authSalt,
 })
-chatKeysForRecovery = ChatKeysController.instance.keysForRecovery;
+chatKeysForRecovery = _defaultChatKeysForRecovery;
 
 /// Opens the account's chat keys with the current password and re-wraps them
 /// under the new one, for [AuthService.changePassword] to send (#3022). See
@@ -341,16 +449,19 @@ SecureKey? _openVaultKey(
 }
 
 /// [vaultKey] wrapped afresh at [KdfParams.standard]: under [password]'s
-/// `vaultWrapKey` over [authSalt], and under [phrase]'s when there is one.
+/// `vaultWrapKey` over [authSalt] (reusing [passwordKeys] when provided), and
+/// under [phrase]'s when there is one.
 WrappedVaultKey _wrapVaultKey(
   AccountCrypto crypto,
   SecureKey vaultKey, {
   required String password,
+  AuthKeys? passwordKeys,
   required AuthKeys? phrase,
   required Uint8List authSalt,
 }) {
   const params = KdfParams.standard;
-  final keys = crypto.deriveAuthKeys(password, authSalt, params);
+  final keys =
+      passwordKeys ?? crypto.deriveAuthKeys(password, authSalt, params);
   try {
     return WrappedVaultKey(
       byPassword: crypto.wrapVaultKey(vaultKey, keys.vaultWrapKey, authSalt),
@@ -360,7 +471,7 @@ WrappedVaultKey _wrapVaultKey(
       kdfParams: phrase == null ? params.split : params.phraseSplit,
     );
   } finally {
-    keys.dispose();
+    if (passwordKeys == null) keys.dispose();
   }
 }
 
@@ -378,7 +489,7 @@ Future<WrappedVaultKey?> _vaultKeyForPasswordChange({
 }) async {
   final stored = await vaultKeyFetch();
   if (stored == null) return null;
-  final crypto = await AccountCrypto.load();
+  final crypto = await _loadAccountCrypto();
   final params = stored.kdfParams;
   final vaultKey = _openVaultKey(
     crypto,
@@ -421,6 +532,7 @@ Future<({WrappedVaultKey? key, bool notRecovered})> _vaultKeyForRecovery({
   required AuthKeys? recoveryKeys,
   required AuthKeys? newPhraseKeys,
   required String newPassword,
+  AuthKeys? newPasswordKeys,
   required Uint8List authSalt,
 }) async {
   final stored = await recoveryVaultKeyFetch(
@@ -431,7 +543,7 @@ Future<({WrappedVaultKey? key, bool notRecovered})> _vaultKeyForRecovery({
   if (stored == null) return (key: null, notRecovered: false);
   final byPhrase = stored.byPhrase;
   if (byPhrase == null) return (key: null, notRecovered: true);
-  final crypto = await AccountCrypto.load();
+  final crypto = await _loadAccountCrypto();
   final vaultKey = _openVaultKey(
     crypto,
     byPhrase,
@@ -450,6 +562,7 @@ Future<({WrappedVaultKey? key, bool notRecovered})> _vaultKeyForRecovery({
         crypto,
         vaultKey,
         password: newPassword,
+        passwordKeys: newPasswordKeys,
         phrase: newPhraseKeys ?? recoveryKeys,
         authSalt: authSalt,
       ),
@@ -468,6 +581,7 @@ Future<({WrappedVaultKey? key, bool notRecovered})> _vaultKeyForRecovery({
 /// it has.
 Future<WrappedVaultKey?> _vaultKeyWrappedWithPhrase({
   required String password,
+  AuthKeys? derivedKeys,
   required AuthKeys phraseKeys,
   required String? sessionToken,
   required Uint8List authSalt,
@@ -475,11 +589,23 @@ Future<WrappedVaultKey?> _vaultKeyWrappedWithPhrase({
 }) async {
   final stored = await vaultKeyFetch(sessionToken: sessionToken);
   if (stored == null) return null;
-  final crypto = await AccountCrypto.load();
+  final crypto = await _loadAccountCrypto();
+  final reuseDerived =
+      derivedKeys != null &&
+      listEquals(stored.byPassword.salt, authSalt) &&
+      stored.kdfParams.opsLimit == KdfParams.standard.opsLimit &&
+      stored.kdfParams.memLimit == KdfParams.standard.memLimit;
   final vaultKey = _openVaultKey(
     crypto,
     stored.byPassword,
-    crypto.deriveAuthKeys(password, stored.byPassword.salt, stored.kdfParams),
+    reuseDerived
+        ? derivedKeys
+        : crypto.deriveAuthKeys(
+            password,
+            stored.byPassword.salt,
+            stored.kdfParams,
+          ),
+    keep: reuseDerived,
   );
   if (vaultKey == null) {
     if (throwOnWrongPassword) {
@@ -492,39 +618,13 @@ Future<WrappedVaultKey?> _vaultKeyWrappedWithPhrase({
       crypto,
       vaultKey,
       password: password,
+      passwordKeys: derivedKeys,
       phrase: phraseKeys,
       authSalt: authSalt,
     );
   } finally {
     vaultKey.dispose();
   }
-}
-
-/// Runs [chatKeysOnSignIn] without holding up the sign-in. Chat is not what
-/// the user signed in for, and chat unlocks later from its own prompt when
-/// this fails. [recovery] is the keys of a phrase the app generated, used for
-/// the phrase wrap and disposed once the unlock is done.
-void _unlockChatKeys({
-  required String password,
-  AuthKeys? recovery,
-  required String sessionToken,
-  required Uint8List authSalt,
-}) {
-  unawaited(
-    Future(
-          () => chatKeysOnSignIn(
-            password: password,
-            phraseWrapKey: recovery?.wrapKey,
-            sessionToken: sessionToken,
-            authSalt: authSalt,
-          ),
-        )
-        .catchError((Object e) {
-          debugPrint('[auth_service.dart] chat keys not unlocked: $e');
-          return null;
-        })
-        .whenComplete(() => recovery?.dispose()),
-  );
 }
 
 /// A recovery phrase the app generated, and its keys under an account's auth
@@ -543,7 +643,7 @@ class AuthService {
   /// Generates a 16-word recovery phrase and derives its keys under [salt]
   /// (#2430, #4450). The caller disposes [NewRecoveryPhrase.keys].
   static Future<NewRecoveryPhrase> newRecoveryPhrase(Uint8List salt) async {
-    final crypto = await ChatCrypto.load();
+    final crypto = await _loadChatCrypto();
     final phrase = crypto.generateRecoveryPhrase();
     return (
       phrase: phrase,
@@ -551,19 +651,144 @@ class AuthService {
     );
   }
 
-  /// Unlocks or creates the account's chat keys in the background after sign-in
-  /// or invitation acceptance (#2416, #4450). Disposes [recovery].
-  static void unlockChatKeysInBackground({
+  /// Unlocks or provisions both the account's chat identity and vault key
+  /// during sign-in (#2416, #6119), reusing [secret]'s derived [AuthKeys] so
+  /// Argon2id runs once. Disposes [recovery] when [disposeRecovery] is true.
+  ///
+  /// api: none
+  static Future<void> unlockKeysForSignIn({
     required String password,
+    required AuthSecret secret,
     AuthKeys? recovery,
+    bool disposeRecovery = true,
     required String sessionToken,
-    required Uint8List authSalt,
-  }) => _unlockChatKeys(
-    password: password,
-    recovery: recovery,
-    sessionToken: sessionToken,
-    authSalt: authSalt,
-  );
+    String? username,
+  }) async {
+    final defaultChat = identical(chatKeysOnSignIn, _defaultChatKeysOnSignIn);
+    final runVault =
+        defaultChat || !identical(vaultKeysOnSignIn, _defaultVaultKeysOnSignIn);
+    try {
+      await Future.wait([
+        Future<void>(() async {
+          if (defaultChat) {
+            await _activeChatKeysController.signedIn(
+              password: password,
+              derivedKeys: secret.keys,
+              phraseWrapKey: recovery?.wrapKey,
+              sessionToken: sessionToken,
+              authSalt: secret.salt,
+            );
+          } else {
+            await chatKeysOnSignIn(
+              password: password,
+              phraseWrapKey: recovery?.wrapKey,
+              sessionToken: sessionToken,
+              authSalt: secret.salt,
+            );
+          }
+        }).catchError((Object e) {
+          debugPrint('[auth_service.dart] chat keys not unlocked: $e');
+        }),
+        if (runVault)
+          Future<void>(() async {
+            await vaultKeysOnSignIn(
+              password: password,
+              derivedKeys: secret.keys,
+              phraseKeys: recovery,
+              sessionToken: sessionToken,
+              authSalt: secret.salt,
+              username: username,
+            );
+          }).catchError((Object e) {
+            debugPrint('[auth_service.dart] vault key not unlocked: $e');
+          }),
+      ]);
+    } finally {
+      if (disposeRecovery) recovery?.dispose();
+    }
+  }
+
+  /// Re-authenticates the current signed-in session with [password] to unwrap
+  /// (or provision) and cache both the account's vault key and chat identity
+  /// in one Argon2id derivation (#6119).
+  ///
+  /// Used when a pre-existing or QR-paired session has no locally cached keys.
+  /// Rejects a wrong password before writing or caching anything.
+  ///
+  /// api: none
+  static Future<void> unlockSessionKeys(String password) async {
+    final session = await _sessionAccount();
+    final secret = await AuthSecret.resolve(
+      username: session.username,
+      password: password,
+      use: AuthSecretUse.reconfirm,
+      keepKeys: true,
+    );
+    final sessionToken = AppSettings.instance.bearerToken;
+    try {
+      var chatAlreadyUnlocked = false;
+      try {
+        await vaultKeysOnSignIn(
+          password: password,
+          derivedKeys: secret.keys,
+          sessionToken: sessionToken,
+          authSalt: secret.salt,
+          username: session.username,
+          allowUnrecoverable: false,
+        );
+      } on ApiException catch (e) {
+        if (e.statusCode != 403 && e.statusCode != 404) rethrow;
+      } on MessageException catch (vaultErr) {
+        // Distinguish a wrong password from a vault left behind after a
+        // phrase-less recovery: recovery always writes wrapped chat keys under
+        // the current login password, so onlyExisting proves [password] opens
+        // them without creating new keys under a wrong password.
+        try {
+          await _activeChatKeysController.signedIn(
+            password: password,
+            derivedKeys: secret.keys,
+            sessionToken: sessionToken,
+            authSalt: secret.salt,
+            onlyExisting: true,
+          );
+          chatAlreadyUnlocked = true;
+        } catch (_) {
+          throw vaultErr;
+        }
+        await vaultKeysOnSignIn(
+          password: password,
+          derivedKeys: secret.keys,
+          sessionToken: sessionToken,
+          authSalt: secret.salt,
+          username: session.username,
+          allowUnrecoverable: true,
+        );
+      }
+
+      if (!chatAlreadyUnlocked) {
+        try {
+          if (identical(chatKeysOnSignIn, _defaultChatKeysOnSignIn)) {
+            await _activeChatKeysController.signedIn(
+              password: password,
+              derivedKeys: secret.keys,
+              sessionToken: sessionToken,
+              authSalt: secret.salt,
+            );
+          } else {
+            await chatKeysOnSignIn(
+              password: password,
+              sessionToken: sessionToken,
+              authSalt: secret.salt,
+            );
+          }
+        } on ApiException catch (e) {
+          if (e.statusCode != 403 && e.statusCode != 404) rethrow;
+        }
+      }
+    } finally {
+      secret.dispose();
+    }
+  }
 
   /// Sends an unauthenticated auth HTTP request without following redirects
   /// (#4873). Throws [SignInRedirectException] on any 3xx response.
@@ -966,36 +1191,42 @@ class AuthService {
       username: username,
       password: password,
       use: AuthSecretUse.newCredential,
+      keepKeys: true,
     );
-    final mine = await _newRecoveryPhrase(secret.salt);
-    final Map<String, dynamic> body;
     try {
-      body = await _postNewAccount(
-        uri,
-        username: username,
-        secret: secret,
-        mine: mine,
-        context: 'Setup failed',
+      final mine = await _newRecoveryPhrase(secret.salt);
+      final Map<String, dynamic> body;
+      try {
+        body = await _postNewAccount(
+          uri,
+          username: username,
+          secret: secret,
+          mine: mine,
+          context: 'Setup failed',
+        );
+      } catch (_) {
+        mine.keys.dispose();
+        rethrow;
+      }
+      final token = body['token'] as String;
+      await AppSettings.instance.recordKeyedAccount(
+        username,
+        auth: true,
+        recovery: true,
       );
-    } catch (_) {
-      mine.keys.dispose();
-      rethrow;
+      await AppSettings.instance.setSessionToken(token);
+      await AppSettings.instance.setUsername(username);
+      await unlockKeysForSignIn(
+        password: password,
+        secret: secret,
+        recovery: mine.keys,
+        sessionToken: token,
+        username: username,
+      );
+      return SetupResult(sessionToken: token, recoveryPhrase: mine.phrase);
+    } finally {
+      secret.dispose();
     }
-    final token = body['token'] as String;
-    await AppSettings.instance.recordKeyedAccount(
-      username,
-      auth: true,
-      recovery: true,
-    );
-    await AppSettings.instance.setSessionToken(token);
-    await AppSettings.instance.setUsername(username);
-    _unlockChatKeys(
-      password: password,
-      recovery: mine.keys,
-      sessionToken: token,
-      authSalt: secret.salt,
-    );
-    return SetupResult(sessionToken: token, recoveryPhrase: mine.phrase);
   }
 
   /// Authenticates with username and password, returns a session token.
@@ -1020,64 +1251,78 @@ class AuthService {
       password: password,
       use: AuthSecretUse.signIn,
       allowLegacyDowngrade: allowLegacyDowngrade,
+      keepKeys: true,
     );
-    final trimmedTotp = totpCode?.trim();
-    final response = await _sendNoRedirect(
-      'POST',
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'username': username,
-        'password': ?secret.password,
-        'authKey': secret.authKey,
-        if (trimmedTotp != null && trimmedTotp.isNotEmpty)
-          'totpCode': trimmedTotp,
-      }),
-    );
-    if (response.statusCode == 401) {
-      _throwUnauthorizedLogin(response.body);
-    }
-    if (response.statusCode == 403) {
-      _throwAccountRefusal(response.body, 'Login failed');
-    }
-    throwUnlessOk(response, 'Login failed', orMessage: true);
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    final token = body['token'] as String;
-    final String? phrase;
-    // An account with no recovery key, such as one an admin created, is
-    // given a phrase the app makes (#2430). That waits for the chat keys,
-    // which have to be wrapped under it; any other sign-in leaves them to
-    // finish on their own.
-    if (body['legacyRecovery'] == true) {
-      phrase = await _rotateRecoveryPhrase(
-        password: password,
-        secret: secret,
-        sessionToken: token,
+    try {
+      final trimmedTotp = totpCode?.trim();
+      final response = await _sendNoRedirect(
+        'POST',
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'username': username,
+          'password': ?secret.password,
+          'authKey': secret.authKey,
+          if (trimmedTotp != null && trimmedTotp.isNotEmpty)
+            'totpCode': trimmedTotp,
+        }),
       );
-    } else {
-      phrase = null;
-      _unlockChatKeys(
-        password: password,
-        sessionToken: token,
-        authSalt: secret.salt,
+      if (response.statusCode == 401) {
+        _throwUnauthorizedLogin(response.body);
+      }
+      if (response.statusCode == 403) {
+        _throwAccountRefusal(response.body, 'Login failed');
+      }
+      throwUnlessOk(response, 'Login failed', orMessage: true);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final token = body['token'] as String;
+      final String? phrase;
+      // An account with no recovery key, such as one an admin created, is
+      // given a phrase the app makes (#2430), wrapping both Chat and Vault
+      // under it (#6119).
+      if (body['legacyRecovery'] == true) {
+        phrase = await _rotateRecoveryPhrase(
+          password: password,
+          secret: secret,
+          sessionToken: token,
+          username: username,
+        );
+        if (phrase == null) {
+          await unlockKeysForSignIn(
+            password: password,
+            secret: secret,
+            sessionToken: token,
+            username: username,
+          );
+        }
+      } else {
+        phrase = null;
+        await unlockKeysForSignIn(
+          password: password,
+          secret: secret,
+          sessionToken: token,
+          username: username,
+        );
+      }
+      await AppSettings.instance.recordKeyedAccount(
+        username,
+        auth: true,
+        recovery: body['legacyRecovery'] != true || phrase != null,
       );
+      final result = LoginResult(
+        sessionToken: token,
+        username: username,
+        recoveryPhrase: phrase,
+      );
+      // A recovery phrase is never shown again (#1873). Storing the token now
+      // would let the router swap the login page for /files before the phrase
+      // was shown, so the caller stores it with [acceptSession] once the phrase
+      // has been acknowledged.
+      if (phrase == null) await acceptSession(result);
+      return result;
+    } finally {
+      secret.dispose();
     }
-    await AppSettings.instance.recordKeyedAccount(
-      username,
-      auth: true,
-      recovery: body['legacyRecovery'] != true || phrase != null,
-    );
-    final result = LoginResult(
-      sessionToken: token,
-      username: username,
-      recoveryPhrase: phrase,
-    );
-    // A recovery phrase is never shown again (#1873). Storing the token now
-    // would let the router swap the login page for /files before the phrase
-    // was shown, so the caller stores it with [acceptSession] once the phrase
-    // has been acknowledged.
-    if (phrase == null) await acceptSession(result);
-    return result;
   }
 
   /// Gives the account a recovery phrase the app generated, for one that has
@@ -1090,12 +1335,15 @@ class AuthService {
     required String password,
     required AuthSecret secret,
     required String sessionToken,
+    String? username,
   }) async {
     try {
       return await _putNewRecoveryPhrase(
         password: password,
         secret: secret,
         sessionToken: sessionToken,
+        username: username,
+        provisionMissingVault: true,
       );
     } catch (e) {
       debugPrint('[auth_service.dart] recovery phrase not rotated: $e');
@@ -1118,12 +1366,19 @@ class AuthService {
       username: session.username,
       password: password,
       use: AuthSecretUse.reconfirm,
+      keepKeys: true,
     );
-    final phrase = await _putNewRecoveryPhrase(
-      password: password,
-      secret: secret,
-      sessionToken: AppSettings.instance.bearerToken,
-    );
+    final String phrase;
+    try {
+      phrase = await _putNewRecoveryPhrase(
+        password: password,
+        secret: secret,
+        sessionToken: AppSettings.instance.bearerToken,
+        username: session.username,
+      );
+    } finally {
+      secret.dispose();
+    }
     await AppSettings.instance.recordKeyedAccount(
       session.username,
       auth: true,
@@ -1140,8 +1395,8 @@ class AuthService {
   /// Unlocks the chat keys first, since their phrase wrap has to move to the
   /// new phrase. The Quark stores the re-wrapped keys in the same
   /// transaction, as it does the vault key, opened with [password] and
-  /// wrapped under both (#3461). The phrase is returned only once the Quark
-  /// answers 204; until then the account keeps the one it had.
+  /// wrapped under both (#3461, #6119). The phrase is returned only once the
+  /// Quark answers 204; until then the account keeps the one it had.
   ///
   /// [sessionToken] is a session the app may not have stored yet, or null for
   /// the stored one (a cookie session sends none). A 403 `incorrect password`
@@ -1152,21 +1407,52 @@ class AuthService {
     required String password,
     required AuthSecret secret,
     required String? sessionToken,
+    String? username,
+    bool provisionMissingVault = false,
   }) async {
     final mine = await _newRecoveryPhrase(secret.salt);
+    final defaultChat = identical(chatKeysOnSignIn, _defaultChatKeysOnSignIn);
+    final runVaultController =
+        defaultChat || !identical(vaultKeysOnSignIn, _defaultVaultKeysOnSignIn);
     try {
-      final chatKeys = await chatKeysOnSignIn(
-        password: password,
-        phraseWrapKey: mine.keys.wrapKey,
-        sessionToken: sessionToken,
-        authSalt: secret.salt,
-      );
-      final vaultKey = await _vaultKeyWrappedWithPhrase(
-        password: password,
-        phraseKeys: mine.keys,
-        sessionToken: sessionToken,
-        authSalt: secret.salt,
-      );
+      final chatKeys = defaultChat
+          ? await _activeChatKeysController.signedIn(
+              password: password,
+              derivedKeys: secret.keys,
+              phraseWrapKey: mine.keys.wrapKey,
+              sessionToken: sessionToken,
+              authSalt: secret.salt,
+            )
+          : await chatKeysOnSignIn(
+              password: password,
+              phraseWrapKey: mine.keys.wrapKey,
+              sessionToken: sessionToken,
+              authSalt: secret.salt,
+            );
+      WrappedVaultKey? vaultKey;
+      if (provisionMissingVault && runVaultController) {
+        try {
+          vaultKey = await vaultKeysOnSignIn(
+            password: password,
+            derivedKeys: secret.keys,
+            phraseKeys: mine.keys,
+            sessionToken: sessionToken,
+            authSalt: secret.salt,
+            username: username,
+            deferPut: true,
+          );
+        } on ApiException catch (e) {
+          if (e.statusCode != 403 && e.statusCode != 404) rethrow;
+        }
+      } else {
+        vaultKey = await _vaultKeyWrappedWithPhrase(
+          password: password,
+          derivedKeys: secret.keys,
+          phraseKeys: mine.keys,
+          sessionToken: sessionToken,
+          authSalt: secret.salt,
+        );
+      }
       await _sendRecoveryKeyPut(
         sessionToken: sessionToken,
         body: {
@@ -1179,7 +1465,8 @@ class AuthService {
         },
         failureMessage: 'Recovery phrase not rotated',
       );
-      if (chatKeys != null) ChatKeysController.instance.markPhraseWrapped();
+      if (chatKeys != null) _activeChatKeysController.markPhraseWrapped();
+      if (vaultKey != null) _activeVaultController.markPhraseWrapped(vaultKey);
       return mine.phrase;
     } finally {
       mine.keys.dispose();
@@ -1206,8 +1493,9 @@ class AuthService {
       username: session.username,
       password: password,
       use: AuthSecretUse.reconfirm,
+      keepKeys: true,
     );
-    final crypto = await ChatCrypto.load();
+    final crypto = await _loadChatCrypto();
     final phraseKeys = crypto.deriveRecoveryKeys(
       recoveryPhrase,
       secret.salt,
@@ -1222,6 +1510,7 @@ class AuthService {
       );
       final vaultKey = await _vaultKeyWrappedWithPhrase(
         password: password,
+        derivedKeys: secret.keys,
         phraseKeys: phraseKeys,
         sessionToken: sessionToken,
         authSalt: secret.salt,
@@ -1238,7 +1527,8 @@ class AuthService {
         },
         failureMessage: 'Recovery phrase backup not added',
       );
-      if (chatKeys != null) ChatKeysController.instance.markPhraseWrapped();
+      if (chatKeys != null) _activeChatKeysController.markPhraseWrapped();
+      if (vaultKey != null) _activeVaultController.markPhraseWrapped(vaultKey);
       await AppSettings.instance.recordKeyedAccount(
         session.username,
         auth: true,
@@ -1246,6 +1536,7 @@ class AuthService {
       );
     } finally {
       phraseKeys.dispose();
+      secret.dispose();
     }
   }
 
@@ -1360,46 +1651,58 @@ class AuthService {
       username: username,
       password: newPassword,
       use: AuthSecretUse.newCredential,
+      keepKeys: true,
     );
-    final legacy = secret.legacyRecovery;
-    if (legacy &&
-        !allowLegacyDowngrade &&
-        AppSettings.instance.hasKeyedRecovery(username)) {
-      throw UnexpectedLegacyClaimException(
-        username: username,
-        kind: LegacyClaimKind.recoveryPhrase,
-      );
-    }
-    final crypto = await ChatCrypto.load();
-    final typed = legacy
-        ? null
-        : crypto.deriveRecoveryKeys(
-            recoveryPhrase,
-            secret.salt,
-            KdfParams.standard,
-          );
+    AuthKeys? typed;
     NewRecoveryPhrase? next;
-    final ({WrappedVaultKey? key, bool notRecovered}) vaultRecovery;
-    final http.Response response;
     try {
+      final legacy = secret.legacyRecovery;
+      if (legacy &&
+          !allowLegacyDowngrade &&
+          AppSettings.instance.hasKeyedRecovery(username)) {
+        throw UnexpectedLegacyClaimException(
+          username: username,
+          kind: LegacyClaimKind.recoveryPhrase,
+        );
+      }
+      final crypto = await _loadChatCrypto();
+      typed = legacy
+          ? null
+          : crypto.deriveRecoveryKeys(
+              recoveryPhrase,
+              secret.salt,
+              KdfParams.standard,
+            );
       next = legacy ? await _newRecoveryPhrase(secret.salt) : null;
-      final chatKeys = await chatKeysForRecovery(
-        username: username,
-        recoveryPhrase: recoveryPhrase,
-        recoveryKeys: typed,
-        newPhraseWrapKey: next?.keys.wrapKey,
-        newPassword: newPassword,
-        authSalt: secret.salt,
-      );
-      vaultRecovery = await _vaultKeyForRecovery(
+      final chatKeys =
+          identical(chatKeysForRecovery, _defaultChatKeysForRecovery)
+          ? await _activeChatKeysController.keysForRecovery(
+              username: username,
+              recoveryPhrase: recoveryPhrase,
+              recoveryKeys: typed,
+              newPhraseWrapKey: next?.keys.wrapKey,
+              newPassword: newPassword,
+              newPasswordKeys: secret.keys,
+              authSalt: secret.salt,
+            )
+          : await chatKeysForRecovery(
+              username: username,
+              recoveryPhrase: recoveryPhrase,
+              recoveryKeys: typed,
+              newPhraseWrapKey: next?.keys.wrapKey,
+              newPassword: newPassword,
+              authSalt: secret.salt,
+            );
+      final vaultRecovery = await _vaultKeyForRecovery(
         username: username,
         recoveryPhrase: recoveryPhrase,
         recoveryKeys: typed,
         newPhraseKeys: next?.keys,
         newPassword: newPassword,
+        newPasswordKeys: secret.keys,
         authSalt: secret.salt,
       );
-      response = await _sendNoRedirect(
+      final response = await _sendNoRedirect(
         'POST',
         _baseUri.resolve('$apiBasePath/auth/recover'),
         headers: {'Content-Type': 'application/json'},
@@ -1416,37 +1719,41 @@ class AuthService {
           'vaultKey': ?vaultRecovery.key?.toJson(),
         }),
       );
+      // A pending or disabled account is refused like a sign-in (#1908).
+      if (response.statusCode == 403) {
+        _throwAccountRefusal(response.body, 'Recovery failed');
+      }
+      throwUnlessOk(response, 'Recovery failed', orMessage: true);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final token = body['token'] as String;
+      await AppSettings.instance.recordKeyedAccount(
+        username,
+        auth: true,
+        recovery: true,
+      );
+      await AppSettings.instance.setSessionToken(token);
+      await AppSettings.instance.setUsername(username);
+      await unlockKeysForSignIn(
+        password: newPassword,
+        secret: secret,
+        recovery: !vaultRecovery.notRecovered && vaultRecovery.key == null
+            ? (next?.keys ?? typed)
+            : null,
+        disposeRecovery: false,
+        sessionToken: token,
+        username: username,
+      );
+      return LoginResult(
+        sessionToken: token,
+        username: username,
+        recoveryPhrase: next?.phrase,
+        vaultNotRecovered: vaultRecovery.notRecovered,
+      );
     } finally {
       typed?.dispose();
       next?.keys.dispose();
+      secret.dispose();
     }
-    // A pending or disabled account is refused like a sign-in (#1908).
-    if (response.statusCode == 403) {
-      _throwAccountRefusal(response.body, 'Recovery failed');
-    }
-    throwUnlessOk(response, 'Recovery failed', orMessage: true);
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
-    final token = body['token'] as String;
-    await AppSettings.instance.recordKeyedAccount(
-      username,
-      auth: true,
-      recovery: true,
-    );
-    await AppSettings.instance.setSessionToken(token);
-    await AppSettings.instance.setUsername(username);
-    // ponytail: unwraps again under the new password (one more Argon2id run)
-    // rather than threading the identity out of chatKeysForRecovery.
-    _unlockChatKeys(
-      password: newPassword,
-      sessionToken: token,
-      authSalt: secret.salt,
-    );
-    return LoginResult(
-      sessionToken: token,
-      username: username,
-      recoveryPhrase: next?.phrase,
-      vaultNotRecovered: vaultRecovery.notRecovered,
-    );
   }
 
   /// [username]'s wrapped chat identity, for recovery, which has no session
@@ -1800,6 +2107,7 @@ class AuthService {
     await _forgetVaultBiometricKey();
     await _forgetVaultAutofillCache();
     await _forgetVaultAutofillQuickType();
+    await forgetSessionKeysForHost(AppSettings.instance.activeHost);
     await PushNotificationsController.instance.unregisterCurrentDevice();
     await AppSettings.instance.setSessionToken(null);
     await _forgetDevice();
@@ -1958,6 +2266,7 @@ class AuthService {
     await _forgetVaultAutofillCache();
     await _forgetVaultAutofillQuickType();
     final host = AppSettings.instance.activeHost;
+    await forgetSessionKeysForHost(host);
     final currentUserId = AppSettings.instance.userId.value;
     if (host != null && currentUserId != null && currentUserId > 0) {
       await ChatCollapsedAreasStore.instance.forget(host, currentUserId);
