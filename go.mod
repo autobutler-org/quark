@@ -24,12 +24,12 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.14.1
 	github.com/mholt/archiver/v4 v4.0.0-alpha.9
-	github.com/nwaples/rardecode/v2 v2.4.7
+	github.com/nwaples/rardecode/v2 v2.4.8
 	github.com/pion/rtcp v1.2.21
 	github.com/pion/rtp v1.10.6
 	github.com/pion/webrtc/v4 v4.2.32
 	github.com/richardlehane/mscfb v1.0.10
-	github.com/shirou/gopsutil/v4 v4.26.11
+	github.com/shirou/gopsutil/v4 v4.26.12
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/crypto v0.62.0
